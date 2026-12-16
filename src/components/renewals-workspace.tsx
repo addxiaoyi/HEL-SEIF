@@ -25,6 +25,7 @@ import { createCalendar } from "@/lib/operations";
 import { formatBilling, formatMoney } from "@/lib/billing";
 import { expiryReminderLabel } from "@/lib/reminder-labels";
 import { useAppStore } from "@/lib/store";
+import { useLocalDay } from "@/lib/use-local-day";
 import { useSettings } from "@/lib/settings";
 import { t, intlLocale } from "@/lib/i18n";
 import { KIND_LABEL } from "@/lib/status";
@@ -53,7 +54,11 @@ export function RenewalsWorkspace() {
   );
   const [withinDays, setWithinDays] = useState<(typeof WINDOWS)[number]>(30);
   const summary = useMemo(() => spendSummary(snapshot), [snapshot]);
-  const timeline = useMemo(() => renewalTimeline(snapshot, { withinDays }), [snapshot, withinDays]);
+  const today = useLocalDay();
+  const timeline = useMemo(
+    () => renewalTimeline(snapshot, { withinDays, now: new Date(today + "T12:00:00") }),
+    [snapshot, withinDays, today],
+  );
   const due = timeline.filter((entry) => entry.days >= 0).length;
   return (
     <div className="overview-layout page-stagger">
@@ -361,7 +366,7 @@ function monthGrid(month: string) {
  * 周一开头，固定 6 行，切换月份时整页从切换方向滑入。
  */
 function RenewalCalendar({ snapshot }: { snapshot: Parameters<typeof renewalCalendar>[0] }) {
-  const today = dayKey(new Date());
+  const today = useLocalDay();
   const [month, setMonth] = useState(() => today.slice(0, 7));
   const [selected, setSelected] = useState(today);
   const [direction, setDirection] = useState<"next" | "prev">("next");
@@ -369,8 +374,13 @@ function RenewalCalendar({ snapshot }: { snapshot: Parameters<typeof renewalCale
   const first = new Date(year, monthIndex - 1, 1);
   const days = useMemo(() => monthGrid(month), [month]);
   const entries = useMemo(
-    () => renewalCalendar(snapshot, { from: days[0], to: days[41] }),
-    [snapshot, days],
+    () =>
+      renewalCalendar(snapshot, {
+        from: days[0],
+        to: days[41],
+        now: new Date(today + "T12:00:00"),
+      }),
+    [snapshot, days, today],
   );
   const byDay = new Map<string, CalendarEntry[]>();
   for (const entry of entries) byDay.set(entry.date, [...(byDay.get(entry.date) ?? []), entry]);

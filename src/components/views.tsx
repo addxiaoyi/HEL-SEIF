@@ -69,17 +69,22 @@ export function MainView() {
         view === "agent" && "agent-view-frame",
       )}
     >
-      <Suspense
-        fallback={
-          <div className="p-6 text-sm text-muted" role="status">
-            {t("正在加载…")}
-          </div>
-        }
-      >
-        {view === "services" && <IntegrationsEntry />}
-        {view === "domains" && <DomainsCloudflareEntry />}
-        <ViewBody />
-      </Suspense>
+      {/* 总览已静态加载，与外壳同步水合，避免语言切换早于总览水合。 */}
+      {view === "overview" ? (
+        <Overview />
+      ) : (
+        <Suspense
+          fallback={
+            <div className="p-6 text-sm text-muted" role="status">
+              {t("正在加载…")}
+            </div>
+          }
+        >
+          {view === "services" && <IntegrationsEntry />}
+          {view === "domains" && <DomainsCloudflareEntry />}
+          <ViewBody />
+        </Suspense>
+      )}
     </div>
   );
 }
@@ -106,8 +111,6 @@ function ViewBody() {
       return <PhoneWorkspace />;
     case "renewals":
       return <RenewalsWorkspace />;
-    case "overview":
-      return <Overview />;
     case "nodes":
       return <NodesView />;
     case "servers":
