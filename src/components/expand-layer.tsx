@@ -79,6 +79,7 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
   const [deleting, setDeleting] = useState(false);
   const [serverTab, setServerTab] = useState<ServerTab>("overview");
   const currentServer = asset.kind === "server" ? servers.find((s) => s.id === asset.id) : null;
+  const hasExpiryReminder = Boolean(currentServer?.expiresAt && currentServer.expiryReminderDays !== "off");
   const currentAccount =
     asset.kind === "secret"
       ? secrets.find((item) => item.id === asset.id && ["account", "password"].includes(item.kind))
@@ -227,6 +228,21 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
           </div>
         </EditorDialog>
       )}
+      {confirmDelete && hasExpiryReminder && (
+        <EditorDialog title={t("确认删除")} onClose={() => setConfirmDelete(false)}>
+          <p className="text-sm leading-relaxed text-muted">
+            {t("此服务器的到期提醒也会一并移除。")}
+          </p>
+          <div className="mt-6 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setConfirmDelete(false)}>
+              {t("取消")}
+            </Button>
+            <Button variant="danger" onClick={() => remove(asset.kind, asset.id)}>
+              {t("确认删除")}
+            </Button>
+          </div>
+        </EditorDialog>
+      )}
 
       <div className="detail-bar">
         <button type="button" className="detail-back" onClick={close} aria-label={t("返回列表")}>
@@ -270,7 +286,11 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
             size="icon-sm"
             disabled={deleting}
             title={t("删除")}
-            onClick={() => (currentAccount ? setConfirmDelete(true) : remove(asset.kind, asset.id))}
+            onClick={() =>
+              currentAccount || hasExpiryReminder
+                ? setConfirmDelete(true)
+                : remove(asset.kind, asset.id)
+            }
             aria-label={t("删除")}
           >
             <Trash2 className="size-4" />

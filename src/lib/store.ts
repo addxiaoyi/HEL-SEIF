@@ -40,7 +40,11 @@ import {
   normalizePhoneNumbers,
 } from "../../electron/services/phone-numbers.mjs";
 import { normalizeUsageDraft } from "./usage-setup.mjs";
-import { calendarDay, normalizeBilling } from "../../electron/services/renewals.mjs";
+import {
+  calendarDay,
+  normalizeBilling,
+  normalizeExpiryReminderDays,
+} from "../../electron/services/renewals.mjs";
 import { normalizeAssetType, normalizeAssetTypes } from "../../electron/services/asset-types.mjs";
 import {
   completeReminder,
@@ -601,9 +605,14 @@ function withBilling<T extends { billing?: Billing }>(list: T[]): T[] {
 
 /** 服务器的 VPS 到期日同样是可选字段，统一成 YYYY-MM-DD。 */
 function withServerExpiry(list: Server[]): Server[] {
-  return withBilling(list).map(({ expiresAt: raw, ...rest }) => {
+  return withBilling(list).map(({ expiresAt: raw, expiryReminderDays: saved, ...rest }) => {
     const expiresAt = calendarDay(raw);
-    return expiresAt ? { ...rest, expiresAt } : rest;
+    const expiryReminderDays = normalizeExpiryReminderDays(saved);
+    return {
+      ...rest,
+      ...(expiresAt ? { expiresAt } : {}),
+      ...(expiryReminderDays !== undefined ? { expiryReminderDays } : {}),
+    };
   });
 }
 
