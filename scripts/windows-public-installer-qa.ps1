@@ -18,6 +18,9 @@ $installRoot = Join-Path $runRoot 'install'
 $profileRoot = Join-Path $runRoot 'profile'
 $logPath = if ($env:HELSELF_PUBLIC_QA_LOG) { $env:HELSELF_PUBLIC_QA_LOG } else { Join-Path $env:RUNNER_TEMP 'helself-public-online-qa.log' }
 $log = [System.Collections.Generic.List[string]]::new()
+$taskName = $null
+$taskRegistered = $false
+$launcherPath = $null
 
 function Write-Stage([string]$stage, [string]$detail) {
   $line = "$(Get-Date -Format o) [$stage] $detail"
@@ -177,6 +180,30 @@ function Stop-ProcessTree([int]$processId) {
   & taskkill.exe /PID $processId /T /F 2>$null | Out-Null
 }
 
+function Start-PublicInstaller([string]$path, [string]$dataDirectory) {
+  $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+  $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
+  $isAdministrator = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+  if (-not $isAdministrator) { return Start-Process -FilePath $path -PassThru }
+
+  $script:taskName = "HelselfPublicInstaller-$([guid]::NewGuid().ToString('N'))"
+  $script:launcherPath = Join-Path $runRoot 'launch-online-installer.cmd'
+  Set-Content -LiteralPath $script:launcherPath -Encoding ascii -Value @(
+    '@echo off',
+    "set NANPAD_TEST_DATA_DIR=$dataDirectory",
+    'start "" "' + $path + '"'
+  )
+  $action = New-ScheduledTaskAction -Execute $script:launcherPath
+  $limitedPrincipal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
+  $definition = New-ScheduledTask -Action $action -Principal $limitedPrincipal
+  Register-ScheduledTask -TaskName $script:taskName -InputObject $definition -Force | Out-Null
+  $script:taskRegistered = $true
+  Start-ScheduledTask -TaskName $script:taskName
+  $process = Wait-ProcessPath $path 60
+  if ($null -eq $process) { throw 'The restricted task did not start the public online installer.' }
+  return $process
+}
+
 New-Item -ItemType Directory -Path $runRoot, $installRoot, $profileRoot -Force | Out-Null
 $bootstrapper = $null
 $appProcess = $null
@@ -197,7 +224,7 @@ try {
   Write-Stage 'download' "downloaded public online installer to $download ($downloadedSize bytes)"
 
   $env:NANPAD_TEST_DATA_DIR = $profileRoot
-  $bootstrapper = Start-Process -FilePath $download -PassThru
+  $bootstrapper = Start-PublicInstaller $download $profileRoot
   Write-Stage 'launch' "started public online installer process $($bootstrapper.Id)"
   Wait-Window | Out-Null
 
@@ -246,6 +273,10 @@ finally {
     if ($null -ne $remaining) { Stop-ProcessTree $remaining.ProcessId }
   }
   Remove-Item Env:NANPAD_TEST_DATA_DIR -ErrorAction SilentlyContinue
+  if ($taskRegistered -and $null -ne $taskName) {
+    Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+  }
   if (Test-Path -LiteralPath $runRoot) { Remove-Item -LiteralPath $runRoot -Recurse -Force -ErrorAction SilentlyContinue }
   Save-Log
 }
