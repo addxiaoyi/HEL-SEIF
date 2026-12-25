@@ -426,14 +426,14 @@ function Start-PublicInstaller([string]$path) {
     return [pscustomobject]@{ Id = $process.Id }
   }
 
-  Write-Stage 'launch' 'starting the public online installer with a restricted token'
+  Write-Stage 'launch' 'starting the public online installer with a restricted token' | Out-Null
   try {
     $processId = [HelselfRestrictedProcess]::Start($path, (Join-Path $profileRoot 'appdata'))
   } catch {
-    Write-Stage 'launch-failure' $_.Exception.Message
+    Write-Stage 'launch-failure' $_.Exception.Message | Out-Null
     throw
   }
-  Write-Stage 'launch' 'created the public online installer with a restricted token'
+  Write-Stage 'launch' 'created the public online installer with a restricted token' | Out-Null
   return [pscustomobject]@{ Id = $processId }
 }
 
