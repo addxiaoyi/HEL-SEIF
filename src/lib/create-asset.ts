@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { useDocuments } from "./documents";
 import { useAppStore } from "./store";
 import { t } from "./i18n";
 import type { AssetKind, ViewId } from "./types";
@@ -43,7 +44,6 @@ export async function createAsset(target?: CreateTarget) {
     if (creatingDocument) return;
     creatingDocument = true;
     try {
-      const { useDocuments } = await import("./documents");
       if (!useDocuments.getState().loaded) await useDocuments.getState().load();
       await useDocuments.getState().create();
       useAppStore.getState().setView("docs");

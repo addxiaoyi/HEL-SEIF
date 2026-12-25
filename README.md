@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://addxiaoyi.github.io/HEL-SEIF/">产品主页</a> ·
-  <a href="https://github.com/addxiaoyi/HEL-SEIF/releases">版本发布（安装包待发布）</a> ·
+  <a href="https://github.com/addxiaoyi/HEL-SEIF/releases">版本发布（1.17.13）</a> ·
   <a href="docs/USER-GUIDE.md">使用教程</a> ·
   <a href="docs/SECURITY.md">安全与备份</a> ·
   <a href="CHANGELOG.md">更新日志</a>
@@ -29,9 +29,9 @@
 
 [社区友链 · LINUX DO](https://linux.do/) · 真诚、友善、团结、专业。
 
-## 1.17.13 开发与验收（尚未公开发布）
+## 1.17.13 开发与验收（已公开发布）
 
-2026-11-20：本版开发、打包和 Windows x64 全新安装及同版本覆盖验收已通过。本版按维护者选择以未签名 Windows 安装包发布；下载时请核对同一 Release 的 SHA256。
+2026-11-20：本版开发、打包和 Windows x64 全新安装及同版本覆盖验收已通过，并已在 GitHub Releases 公开发布。本版按维护者选择以未签名 Windows 安装包发布；下载时请核对同一 Release 的 SHA256。
 
 - 同步读取本地资料失败时立即中止，避免把读取错误当成删除同步到其他设备。
 - 普通文档保存增加版本校验；冲突时保留本地草稿，可另存副本，避免覆盖另一端修改。
@@ -174,9 +174,9 @@
 
 ## 安装与首次使用
 
-1.17.13 安装包尚未公开发布。下面是正式附件发布后的使用步骤；当前可在 [版本发布页](https://github.com/addxiaoyi/HEL-SEIF/releases) 查看实际状态，或按下方开发流程运行源码。
+1.17.13 安装包已在 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.13) 公开发布。下面是正式附件的使用步骤，也可以按下方开发流程运行源码。
 
-1. 发布后，在 GitHub Releases 获取 Windows x64 安装包 `Helself-1.17.13-setup.exe`，或免安装便携版 `Helself-1.17.13-portable-x64.zip`；没有对应附件时不要使用自行拼接的下载地址。
+1. 在 GitHub Releases 获取 Windows x64 安装包 `Helself-1.17.13-setup.exe`，或免安装便携版 `Helself-1.17.13-portable-x64.zip`；没有对应附件时不要使用自行拼接的下载地址。
 2. 运行安装程序前，核对同一 Release 中的 `SHA256SUMS.txt` 和 `WINDOWS-SIGNATURES.json`，然后选择安装位置。
 3. 首次启动可选择「使用 Linux.do 登录」绑定主身份，也可直接使用默认工作区名称。创建 10 至 256 位本地主密码并再次确认，头像可稍后设置；Linux.do 登录不代替主密码，也不能找回主密码。
 4. 已有密钥库的用户确认工作区名称及原主密码即可继续，升级不会自动删除资产或演示记录。
@@ -184,7 +184,7 @@
 
 从 1.17.3 迁移的 Windows 用户，请按 [历史版本迁移指南](docs/WINDOWS-HISTORICAL-UPGRADE.md) 保留资料、卸载旧版再安装。
 
-便携版发布后可解压使用，资料保存在程序旁的 `data` 文件夹，详见 [使用教程 · 便携版](docs/USER-GUIDE.md#便携版免安装)。
+便携版可解压使用，资料保存在程序旁的 `data` 文件夹，详见 [使用教程 · 便携版](docs/USER-GUIDE.md#便携版免安装)。
 
 安装软件无需 Node.js。正式安装包面向 Windows x64；macOS 的源码构建与未签名 CI 测试程序见 [macOS 构建说明](docs/MAC-BUILD.md)，不等同于已签名、公证的正式发行版。Linux 有构建配置，发布验证范围以 Release 记录为准。
 

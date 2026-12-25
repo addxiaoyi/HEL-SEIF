@@ -3,7 +3,7 @@ import { StatusBadge } from "./ui/status-badge";
 import { combinedInCny, renewalTimeline, spendSummary } from "../../electron/services/renewals.mjs";
 import { formatMoney } from "@/lib/billing";
 import { useSettings } from "@/lib/settings";
-import { useMemo } from "react";
+import { lazy, useMemo } from "react";
 import {
   ArrowUpRight,
   Plus,
@@ -29,7 +29,11 @@ import { Button } from "./ui/button";
 import { DepthHero, PageSection, RowButton } from "./ui/page";
 import { createAsset } from "@/lib/create-asset";
 import { isWeb } from "@/lib/web";
-import { HostPulse } from "./host-monitor";
+import { LazyView } from "./lazy-view";
+
+const HostPulse = lazy(() =>
+  import("./host-monitor").then((module) => ({ default: module.HostPulse })),
+);
 
 export function Overview() {
   const servers = useAppStore((s) => s.servers);
@@ -238,7 +242,9 @@ export function Overview() {
             {t("添加资产")}
           </Button>
         </header>
-        <HostPulse />
+        <LazyView>
+          <HostPulse />
+        </LazyView>
         {statStrip}
         <div className="web-dashboard-grid">
           <div className="web-dashboard-col">
