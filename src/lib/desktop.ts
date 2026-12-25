@@ -180,6 +180,7 @@ export interface UpdateCheck {
   page: string;
   /** 便携版只提示新版本，由用户下载压缩包覆盖。 */
   manual?: boolean;
+  retry?: "download" | "install";
   reason?: string;
 }
 

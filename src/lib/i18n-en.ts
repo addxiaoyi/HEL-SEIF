@@ -511,6 +511,8 @@ export const EN: Record<string, string> = {
   "正在检查更新…": "Checking for updates…",
   更新下载进度: "Update download progress",
   下载更新: "Download update",
+  重新下载: "Download again",
+  重试安装: "Retry installation",
   重启并安装: "Restart and install",
   重试检查: "Check again",
   "安装将关闭并重新打开Helself，请先结束正在进行的终端或其他任务。":

@@ -109,6 +109,8 @@ function DesktopUpdatePanel() {
     }
   }
   const working = busy || ["checking", "downloading", "installing"].includes(status?.state ?? "");
+  const retryDownload = status?.state === "error" && status.retry === "download";
+  const retryInstall = status?.state === "error" && status.retry === "install";
   const message =
     status?.state === "current"
       ? t("已是最新版本（{0}）", status.current)
@@ -152,16 +154,16 @@ function DesktopUpdatePanel() {
             {t("下载新版便携包")}
           </Button>
         )}
-        {status?.state === "outdated" && !status.manual && (
+        {(status?.state === "outdated" || retryDownload) && !status?.manual && (
           <Button size="sm" disabled={working} onClick={() => void run("download")}>
             <Download />
-            {t("下载更新")}
+            {t(retryDownload ? "重新下载" : "下载更新")}
           </Button>
         )}
-        {status?.state === "downloaded" && (
+        {(status?.state === "downloaded" || retryInstall) && (
           <Button size="sm" disabled={working} onClick={() => void run("install")}>
             <RotateCw />
-            {t("重启并安装")}
+            {t(retryInstall ? "重试安装" : "重启并安装")}
           </Button>
         )}
         <Button
@@ -177,7 +179,9 @@ function DesktopUpdatePanel() {
           size="sm"
           variant="ghost"
           disabled={!api}
-          onClick={() => void api?.openExternal("https://github.com/addxiaoyi/HEL-SEIF/releases/latest")}
+          onClick={() =>
+            void api?.openExternal("https://github.com/addxiaoyi/HEL-SEIF/releases/latest")
+          }
         >
           <ExternalLink />
           {t("发布页")}
@@ -190,7 +194,7 @@ function DesktopUpdatePanel() {
           )}
         </p>
       )}
-      {status?.state === "downloaded" && (
+      {(status?.state === "downloaded" || retryInstall) && (
         <p className="mt-3 text-xs leading-relaxed text-muted">
           {t("安装将关闭并重新打开Helself，请先结束正在进行的终端或其他任务。")}
         </p>

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat } from "node:fs/promises";
+import { lstat, rm } from "node:fs/promises";
 
 const PAGE = "https://github.com/addxiaoyi/HEL-SEIF/releases/latest";
 const MANUAL_UPDATE = "便携版请在发布页下载新的便携压缩包，解压覆盖程序文件，保留 data 文件夹。";
@@ -49,8 +49,7 @@ export class DesktopUpdater {
       });
     });
     engine.on("error", () => {
-      // 异步安装错误也必须回到可重试状态，不能永远停在安装中。
-      this.update({ state: "error", reason: "更新失败，请检查网络或安装权限后重试。" });
+      this.fail("更新失败，请检查网络或安装权限后重试。");
     });
   }
 
@@ -62,12 +61,45 @@ export class DesktopUpdater {
     this.publish(this.status());
     return this.status();
   }
+  fail(reason) {
+    return this.update({
+      state: "error",
+      reason,
+      progress: undefined,
+      transferred: undefined,
+      total: undefined,
+      retry:
+        this.supported && this.available && !this.manual
+          ? this.downloaded
+            ? "install"
+            : "download"
+          : undefined,
+    });
+  }
+  async verifyDownload(file, expected) {
+    this.downloaded = null;
+    try {
+      await verifyInstaller(file, expected);
+    } catch (error) {
+      // electron-updater 会复用本进程的缓存文件，移除无效文件后才能重新下载。
+      if (file) {
+        try {
+          await rm(file, { force: true });
+        } catch {
+          throw new Error("无法清理更新包，请关闭占用文件的程序并检查写入权限后重新下载。", {
+            cause: error,
+          });
+        }
+      }
+      throw error;
+    }
+    this.downloaded = { file, expected };
+  }
   run(action) {
     if (this.job) return this.job;
     this.job = action()
       .catch((error) => {
-        this.update({ state: "error", reason: error.message || "更新失败，请稍后重试。" });
-        return this.status();
+        return this.fail(error.message || "更新失败，请稍后重试。");
       })
       .finally(() => {
         this.job = null;
@@ -83,7 +115,17 @@ export class DesktopUpdater {
           state: "unavailable",
           reason: "应用内更新仅支持 Windows 正式安装版。",
         });
-      this.update({ state: "checking", reason: undefined, progress: undefined });
+      this.available = false;
+      this.info = null;
+      this.downloaded = null;
+      this.update({
+        state: "checking",
+        reason: undefined,
+        progress: undefined,
+        transferred: undefined,
+        total: undefined,
+        retry: undefined,
+      });
       const result = await this.engine.checkForUpdates();
       if (!result) throw new Error("暂时无法检查更新，请稍后重试。");
       const info = result.updateInfo;
@@ -98,12 +140,18 @@ export class DesktopUpdater {
       if (!this.supported || !this.available) throw new Error("请先检查可用的新版本。");
       if (this.state.state === "installing") return this.status();
       this.downloaded = null;
-      this.update({ state: "downloading", progress: 0, reason: undefined });
+      this.update({
+        state: "downloading",
+        progress: 0,
+        transferred: undefined,
+        total: undefined,
+        reason: undefined,
+        retry: undefined,
+      });
       const files = await this.engine.downloadUpdate();
       const expected = this.info.files?.find((file) => /\.exe(?:\?|$)/i.test(file.url));
       const file = files.find((path) => /\.exe$/i.test(path));
-      await verifyInstaller(file, expected);
-      this.downloaded = { file, expected };
+      await this.verifyDownload(file, expected);
       return this.update({ state: "downloaded", progress: 100 });
     });
   }
@@ -111,17 +159,21 @@ export class DesktopUpdater {
     if (this.state.state === "installing") return Promise.resolve(this.status());
     return this.run(async () => {
       if (this.manual) throw new Error(MANUAL_UPDATE);
-      if (!this.supported || !this.downloaded || this.state.state !== "downloaded")
+      if (
+        !this.supported ||
+        !this.downloaded ||
+        !["downloaded", "error"].includes(this.state.state)
+      )
         throw new Error("请先完整下载并校验更新包。");
-      await verifyInstaller(this.downloaded.file, this.downloaded.expected);
+      await this.verifyDownload(this.downloaded.file, this.downloaded.expected);
       await this.prepare();
-      this.update({ state: "installing", reason: undefined });
+      this.update({ state: "installing", reason: undefined, retry: undefined });
       // 先让 IPC 返回，让界面显示安装状态；只在明确点击后启动安装器。
       setTimeout(() => {
         try {
           this.engine.quitAndInstall(true, true);
         } catch {
-          this.update({ state: "error", reason: "更新失败，请检查网络或安装权限后重试。" });
+          this.fail("更新失败，请检查网络或安装权限后重试。");
         }
       }, 300);
       return this.status();
