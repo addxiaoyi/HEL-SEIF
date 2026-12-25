@@ -67,6 +67,12 @@ public static class HelselfRestrictedProcess
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr handle);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
+
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
 
@@ -88,7 +94,7 @@ public static class HelselfRestrictedProcess
     [DllImport("userenv.dll", SetLastError = true)]
     private static extern bool DestroyEnvironmentBlock(IntPtr environment);
 
-    public static int Start(string path, string appData)
+    public static int Start(string path, string appData, string arguments)
     {
         IntPtr currentToken = IntPtr.Zero;
         IntPtr restrictedToken = IntPtr.Zero;
@@ -131,7 +137,7 @@ public static class HelselfRestrictedProcess
             foreach (string entry in entries) block.Append(entry).Append('\0');
             block.Append('\0');
             environment = Marshal.StringToHGlobalUni(block.ToString());
-            var commandLine = new StringBuilder("\"" + path + "\"");
+            var commandLine = new StringBuilder("\"" + path + "\"" + (String.IsNullOrWhiteSpace(arguments) ? "" : " " + arguments));
             if (!CreateProcessWithTokenW(restrictedToken, 1, path, commandLine, 0x400, environment, System.IO.Path.GetDirectoryName(path), ref startup, out process)) throw new Win32Exception(Marshal.GetLastWin32Error());
             return process.ProcessId;
         }
@@ -145,6 +151,25 @@ public static class HelselfRestrictedProcess
             if (administratorSid != IntPtr.Zero) Marshal.FreeHGlobal(administratorSid);
             if (restrictedToken != IntPtr.Zero) CloseHandle(restrictedToken);
             if (currentToken != IntPtr.Zero) CloseHandle(currentToken);
+        }
+    }
+
+    public static int WaitForExit(int processId, int seconds)
+    {
+        IntPtr process = OpenProcess(0x00101000, false, processId);
+        try
+        {
+            if (process == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+            uint status = WaitForSingleObject(process, checked((uint)seconds * 1000));
+            if (status == 0x00000102) throw new TimeoutException("The restricted installer did not exit before the diagnostic timeout.");
+            if (status != 0) throw new Win32Exception(Marshal.GetLastWin32Error(), "Waiting for the restricted installer failed.");
+            uint exitCode;
+            if (!GetExitCodeProcess(process, out exitCode)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return unchecked((int)exitCode);
+        }
+        finally
+        {
+            if (process != IntPtr.Zero) CloseHandle(process);
         }
     }
 
@@ -189,9 +214,6 @@ $profileRoot = Join-Path $runRoot 'profile'
 $appDataRoot = Join-Path $profileRoot 'appdata'
 $logPath = if ($env:HELSELF_PUBLIC_QA_LOG) { $env:HELSELF_PUBLIC_QA_LOG } else { Join-Path $env:RUNNER_TEMP 'helself-public-online-qa.log' }
 $log = [System.Collections.Generic.List[string]]::new()
-$taskName = $null
-$taskRegistered = $false
-$launcherPath = $null
 $previousAppData = $env:APPDATA
 $previousTestData = $env:NANPAD_TEST_DATA_DIR
 $previousGitHubToken = $env:GITHUB_TOKEN
@@ -212,14 +234,50 @@ function Save-Log {
   Set-Content -LiteralPath $logPath -Value $log -Encoding utf8
 }
 
-function Get-ReleaseAsset {
+function Get-ReleaseAsset([string]$name) {
   $headers = @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'Helself-public-installer-qa' }
-  if ($env:GITHUB_TOKEN) { $headers.Authorization = 'Bearer ' + $env:GITHUB_TOKEN }
+  if ($previousGitHubToken) { $headers.Authorization = 'Bearer ' + $previousGitHubToken }
   $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases/tags/$Tag" -Headers $headers
   if ($release.draft -or $release.prerelease) { throw "Release $Tag is not a public stable release." }
-  $asset = @($release.assets | Where-Object name -eq $assetName)
-  if ($asset.Count -ne 1) { throw "Expected one public asset named $assetName." }
+  $asset = @($release.assets | Where-Object name -eq $name)
+  if ($asset.Count -ne 1) { throw "Expected one public asset named $name." }
   return $asset[0]
+}
+
+function Write-InstallationDiagnostic {
+  $appPath = Join-Path $installRoot 'Helself.exe'
+  $helper = Join-Path $installRoot 'resources/windows-shell/Helself.WindowsShell.exe'
+  $icon = Join-Path $installRoot 'resources/helself.ico'
+  foreach ($path in @($appPath, $helper, $icon, (Join-Path $installRoot 'Uninstall Helself.exe'))) {
+    Write-Stage 'diagnostic' ("installed file $path exists=$(Test-Path -LiteralPath $path -PathType Leaf)") | Out-Null
+  }
+  if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { return }
+  $shortcuts = @(Get-HelselfLinks)
+  foreach ($shortcut in $shortcuts) { Write-Stage 'diagnostic' ("shortcut $($shortcut.FullName)") | Out-Null }
+  if ($shortcuts.Count -eq 0) { return }
+
+  $diagnosticScript = Join-Path $runRoot 'shortcut-diagnostic.ps1'
+  $diagnosticLog = Join-Path $runRoot 'shortcut-diagnostic.log'
+  @'
+param([string]$Helper, [string]$Shortcut, [string]$Target, [string]$Icon, [string]$Log)
+$ErrorActionPreference = 'Continue'
+& $Helper --shortcut $Shortcut --target $Target --icon $Icon > $Log 2>&1
+Add-Content -LiteralPath $Log -Value ("helper exit code: " + $LASTEXITCODE)
+'@ | Set-Content -LiteralPath $diagnosticScript -Encoding utf8
+  try {
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Helper "{1}" -Shortcut "{2}" -Target "{3}" -Icon "{4}" -Log "{5}"' -f $diagnosticScript, $helper, $shortcuts[0].FullName, $appPath, $icon, $diagnosticLog
+    $process = Start-PublicInstaller -path (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') -arguments $arguments
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    while ((Get-Process -Id $process.Id -ErrorAction SilentlyContinue) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    if (Get-Process -Id $process.Id -ErrorAction SilentlyContinue) { Stop-ProcessTree $process.Id }
+    if (Test-Path -LiteralPath $diagnosticLog) {
+      Get-Content -LiteralPath $diagnosticLog | ForEach-Object { Write-Stage 'shortcut-diagnostic' $_ | Out-Null }
+    } else {
+      Write-Stage 'diagnostic-failure' 'The shortcut helper diagnostic did not create its log.' | Out-Null
+    }
+  } catch {
+    Write-Stage 'diagnostic-failure' $_.Exception.Message | Out-Null
+  }
 }
 
 function Get-RegistryInstallations {
@@ -240,17 +298,25 @@ function Get-RegistryInstallations {
 function Get-HelselfLinks {
   $roots = @(
     (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'),
+    (Join-Path $previousAppData 'Microsoft\Windows\Start Menu\Programs'),
     (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'),
     (Join-Path $env:USERPROFILE 'Desktop')
   )
   foreach ($root in $roots) {
     if (Test-Path -LiteralPath $root) {
       Get-ChildItem -LiteralPath $root -Filter '*Helself*.lnk' -File -Recurse -ErrorAction SilentlyContinue
+      Get-ChildItem -LiteralPath $root -Filter '*Nanpad*.lnk' -File -Recurse -ErrorAction SilentlyContinue
     }
   }
   $publicDesktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
   if ($publicDesktop -and (Test-Path -LiteralPath $publicDesktop)) {
     Get-ChildItem -LiteralPath $publicDesktop -Filter '*Helself*.lnk' -File -Recurse -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $publicDesktop -Filter '*Nanpad*.lnk' -File -Recurse -ErrorAction SilentlyContinue
+  }
+  $isolatedStartMenu = Join-Path $appDataRoot 'Microsoft\Windows\Start Menu\Programs'
+  if (Test-Path -LiteralPath $isolatedStartMenu) {
+    Get-ChildItem -LiteralPath $isolatedStartMenu -Filter '*Helself*.lnk' -File -Recurse -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $isolatedStartMenu -Filter '*Nanpad*.lnk' -File -Recurse -ErrorAction SilentlyContinue
   }
 }
 
@@ -311,7 +377,8 @@ function Find-Control(
   [System.Windows.Automation.AutomationElement]$window,
   [System.Windows.Automation.ControlType]$type,
   [string[]]$names = @(),
-  [string[]]$automationIds = @()
+  [string[]]$automationIds = @(),
+  [switch]$includeOffscreen
 ) {
   $items = $window.FindAll(
     [System.Windows.Automation.TreeScope]::Descendants,
@@ -319,7 +386,7 @@ function Find-Control(
   )
   foreach ($item in $items) {
     if ($item.Current.ControlType -ne $type) { continue }
-    if ($item.Current.IsOffscreen -or -not $item.Current.IsEnabled) { continue }
+    if (-not $item.Current.IsEnabled -or ($item.Current.IsOffscreen -and -not $includeOffscreen)) { continue }
     if ($automationIds.Count -eq 0 -and $names.Count -eq 0) { return $item }
     if ($automationIds.Count -gt 0 -and $automationIds -contains $item.Current.AutomationId) { return $item }
     if ($names.Count -gt 0 -and $names -contains $item.Current.Name) { return $item }
@@ -331,13 +398,18 @@ function Wait-Control(
   [System.Windows.Automation.ControlType]$type,
   [string[]]$names = @(),
   [string[]]$automationIds = @(),
+  [switch]$includeOffscreen,
   [int]$seconds = 30
 ) {
   $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
   do {
     $window = Find-Window
     if ($null -ne $window) {
-      $control = Find-Control -window $window -type $type -names $names -automationIds $automationIds
+      $failure = Find-Control -window $window -type ([System.Windows.Automation.ControlType]::Text) -automationIds @('Error')
+      if ($failure -and -not [string]::IsNullOrWhiteSpace($failure.Current.Name)) {
+        throw "Installer reported: $($failure.Current.Name.Trim())"
+      }
+      $control = Find-Control -window $window -type $type -names $names -automationIds $automationIds -includeOffscreen:$includeOffscreen
       if ($null -ne $control) { return $control }
     }
     Start-Sleep -Milliseconds 500
@@ -353,6 +425,23 @@ function Wait-Control(
     }
   }
   throw "Installer control not found: $($names -join ',') / $($automationIds -join ',')"
+}
+
+function Wait-InstallerCompletion([int]$seconds = 1800) {
+  $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+  do {
+    $window = Find-Window
+    if ($null -ne $window) {
+      $failure = Find-Control -window $window -type ([System.Windows.Automation.ControlType]::Text) -automationIds @('Error') -includeOffscreen
+      if ($failure -and -not [string]::IsNullOrWhiteSpace($failure.Current.Name)) {
+        throw "Installer reported: $($failure.Current.Name.Trim())"
+      }
+      $summary = Find-Control -window $window -type ([System.Windows.Automation.ControlType]::Text) -automationIds @('Summary') -includeOffscreen
+      if ($summary -and -not [string]::IsNullOrWhiteSpace($summary.Current.Name)) { return }
+    }
+    Start-Sleep -Milliseconds 500
+  } while ([DateTime]::UtcNow -lt $deadline)
+  throw 'The public online installer did not report a completed installation.'
 }
 
 function Set-Text([System.Windows.Automation.AutomationElement]$element, [string]$value) {
@@ -426,15 +515,33 @@ function Remove-IsolatedRegistrations([string]$appPath) {
   }
 }
 
-function Start-PublicInstaller([string]$path) {
+function Remove-IsolatedShortcuts([string]$appPath) {
+  $shell = New-Object -ComObject WScript.Shell
+  foreach ($shortcut in @(Get-HelselfLinks)) {
+    try {
+      $link = $shell.CreateShortcut($shortcut.FullName)
+      if ([IO.Path]::GetFullPath($link.TargetPath).Equals($appPath, [StringComparison]::OrdinalIgnoreCase)) {
+        Remove-Item -LiteralPath $shortcut.FullName -Force
+        Write-Stage 'cleanup' 'removed a Helself shortcut that targeted the isolated installation' | Out-Null
+      }
+    } catch [ArgumentException] {
+      continue
+    }
+  }
+  [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+}
+
+function Start-PublicInstaller([string]$path, [string]$arguments = '') {
   if (-not $requiresRestrictedToken) {
-    $process = Start-Process -FilePath $path -PassThru
+    $options = @{ FilePath = $path; PassThru = $true }
+    if ($arguments) { $options.ArgumentList = $arguments }
+    $process = Start-Process @options
     return [pscustomobject]@{ Id = $process.Id }
   }
 
   Write-Stage 'launch' 'starting the public online installer with a restricted token' | Out-Null
   try {
-    $processId = [HelselfRestrictedProcess]::Start($path, (Join-Path $profileRoot 'appdata'))
+    $processId = [HelselfRestrictedProcess]::Start($path, (Join-Path $profileRoot 'appdata'), $arguments)
   } catch {
     Write-Stage 'launch-failure' $_.Exception.Message | Out-Null
     throw
@@ -452,7 +559,7 @@ try {
   Remove-StaleRegistrations
   Assert-CleanRunner
 
-  $asset = Get-ReleaseAsset
+  $asset = Get-ReleaseAsset -name $assetName
   Write-Stage 'release' "public asset size advertised as $($asset.size) bytes"
   Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $download -Headers @{
     'User-Agent' = 'Helself-public-installer-qa'
@@ -488,12 +595,18 @@ try {
   $start = Wait-Control -type ([System.Windows.Automation.ControlType]::Button) -names @('开始安装') -automationIds @('Start')
   Invoke-Button $start
   Write-Stage 'install' 'started the online installer download and installation'
-  $launch = Wait-Control -type ([System.Windows.Automation.ControlType]::Button) -names @('开启Helself') -automationIds @('Launch') -seconds 1800
+  Wait-InstallerCompletion -seconds 1800
   $appPath = Join-Path $installRoot 'Helself.exe'
   if (-not (Test-Path -LiteralPath $appPath -PathType Leaf)) { throw 'The completed installer page appeared without the installed application.' }
   $installedVersion = (Get-Item -LiteralPath $appPath).VersionInfo.ProductVersion
   if ($installedVersion -notin @($version, "$version.0")) { throw "Installed version mismatch: $installedVersion vs $version." }
   Write-Stage 'install' 'online installer reached the completed page after downloading and verifying the public offline package'
+  $launch = Wait-Control -type ([System.Windows.Automation.ControlType]::Button) -names @('开启Helself') -automationIds @('Launch') -includeOffscreen
+  if ($launch.Current.IsOffscreen) {
+    $launch.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView()
+    $launch = Wait-Control -type ([System.Windows.Automation.ControlType]::Button) -names @('开启Helself') -automationIds @('Launch')
+    Write-Stage 'first-launch' 'brought the completed installer action into view'
+  }
   Invoke-Button $launch
   $appProcess = Wait-VisibleProcessPath $appPath 60
   if ($null -eq $appProcess) { throw 'Installed Helself did not start from the completed installer page.' }
@@ -510,17 +623,20 @@ try {
   while ((Test-Path -LiteralPath $appPath) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
   if (Test-Path -LiteralPath $appPath) { throw 'Uninstall left Helself.exe in the isolated install directory.' }
   Remove-IsolatedRegistrations $appPath
+  Remove-IsolatedShortcuts $appPath
   if (@(Get-RegistryInstallations).Count -gt 0) { throw 'Uninstall left a Helself or Nanpad uninstall entry.' }
   if (@(Get-HelselfLinks).Count -gt 0) { throw 'Uninstall left a Helself shortcut.' }
   $runKey = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
   if ($runKey -and $runKey.PSObject.Properties.Name -contains 'Helself') { throw 'Uninstall left the Helself startup entry.' }
   if (Test-Path -LiteralPath 'HKCU:\Software\Classes\nanpad') { throw 'Uninstall left the nanpad protocol registration.' }
   if (Test-Path -LiteralPath 'HKCU:\Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}') { throw 'Uninstall left the Helself notification registration.' }
+  if ($null -ne (Wait-ProcessPath $appPath 2)) { throw 'Uninstall left a Helself process running.' }
   Write-Stage 'uninstall' 'removed installed files, shortcuts, uninstall registration and startup entry'
   Write-Stage 'result' 'PASS public online download, install, first launch and uninstall'
 } catch {
   $primaryFailure = $_.Exception
   Write-Stage 'failure' $primaryFailure.Message
+  if ($primaryFailure.Message -match '退出码 1') { Write-InstallationDiagnostic }
   throw
 }
 finally {
@@ -549,10 +665,7 @@ finally {
   if ($null -ne $previousGitHubToken) { $env:GITHUB_TOKEN = $previousGitHubToken }
   else { Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue }
   Remove-IsolatedRegistrations (Join-Path $installRoot 'Helself.exe')
-  if ($taskRegistered -and $null -ne $taskName) {
-    Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
-  }
+  Remove-IsolatedShortcuts (Join-Path $installRoot 'Helself.exe')
   for ($attempt = 0; $attempt -lt 6; $attempt++) {
     Stop-InstallerProcesses $download
     if ($null -eq (Wait-ProcessPath $download 2)) { break }
@@ -568,7 +681,19 @@ finally {
       Start-Sleep -Seconds 1
     }
   }
-  if (Test-Path -LiteralPath $runRoot) { $cleanupFailure = 'The isolated runner directory remains after cleanup.' }
+  if (Test-Path -LiteralPath $runRoot) {
+    Get-ChildItem -LiteralPath $runRoot -Force -ErrorAction SilentlyContinue | ForEach-Object { Write-Stage 'cleanup-leftover' $_.Name | Out-Null }
+    $cleanupFailure = 'The isolated runner directory remains after cleanup.'
+  }
+  if ($null -eq $cleanupFailure) {
+    if (@(Get-RegistryInstallations).Count -gt 0) { $cleanupFailure = 'A Helself or Nanpad uninstall entry remains after cleanup.' }
+    if (@(Get-HelselfLinks).Count -gt 0) { $cleanupFailure = 'A Helself or Nanpad shortcut remains after cleanup.' }
+    $runKey = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+    if ($runKey -and $runKey.PSObject.Properties.Name -contains 'Helself') { $cleanupFailure = 'The Helself startup entry remains after cleanup.' }
+    if (Test-Path -LiteralPath 'HKCU:\Software\Classes\nanpad') { $cleanupFailure = 'The nanpad protocol registration remains after cleanup.' }
+    if (Test-Path -LiteralPath 'HKCU:\Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}') { $cleanupFailure = 'The Helself notification registration remains after cleanup.' }
+    if ($null -ne (Wait-ProcessPath (Join-Path $installRoot 'Helself.exe') 2)) { $cleanupFailure = 'A Helself process remains after cleanup.' }
+  }
   if ($null -ne $cleanupFailure) { Write-Stage 'cleanup-failure' $cleanupFailure }
   Save-Log
   if ($null -ne $cleanupFailure -and $null -eq $primaryFailure) { throw $cleanupFailure }
