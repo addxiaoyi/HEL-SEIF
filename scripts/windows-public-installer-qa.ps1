@@ -131,6 +131,16 @@ function Wait-Control(
     }
     Start-Sleep -Milliseconds 500
   } while ([DateTime]::UtcNow -lt $deadline)
+  $window = Find-Window
+  if ($null -ne $window) {
+    $items = $window.FindAll(
+      [System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.Condition]::TrueCondition
+    )
+    foreach ($item in @($items | Select-Object -First 80)) {
+      Write-Stage 'uia' ("type=$($item.Current.ControlType) name=$($item.Current.Name) id=$($item.Current.AutomationId)")
+    }
+  }
   throw "Installer control not found: $($names -join ',') / $($automationIds -join ',')"
 }
 
