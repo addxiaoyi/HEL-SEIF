@@ -1,0 +1,33 @@
+name: Windows 公开在线安装器验收
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要验收的公开正式版标签
+        required: true
+        default: v1.17.13
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  public-online-installer:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: 从 GitHub Release 下载并验收公开在线安装器
+        shell: pwsh
+        env:
+          HELSELF_PUBLIC_QA_LOG: ${{ runner.temp }}/helself-public-online-qa.log
+        run: ./scripts/windows-public-installer-qa.ps1 -Tag '${{ inputs.tag }}'
+      - name: 保存公开安装器验收日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-public-online-installer-${{ inputs.tag }}
+          path: ${{ runner.temp }}/helself-public-online-qa.log
+          if-no-files-found: warn
+          retention-days: 14
