@@ -16,11 +16,13 @@ $runRoot = Join-Path $env:RUNNER_TEMP ("helself-public-online-" + [guid]::NewGui
 $download = Join-Path $runRoot $assetName
 $installRoot = Join-Path $runRoot 'install'
 $profileRoot = Join-Path $runRoot 'profile'
+$appDataRoot = Join-Path $profileRoot 'appdata'
 $logPath = if ($env:HELSELF_PUBLIC_QA_LOG) { $env:HELSELF_PUBLIC_QA_LOG } else { Join-Path $env:RUNNER_TEMP 'helself-public-online-qa.log' }
 $log = [System.Collections.Generic.List[string]]::new()
 $taskName = $null
 $taskRegistered = $false
 $launcherPath = $null
+$previousAppData = $env:APPDATA
 
 function Write-Stage([string]$stage, [string]$detail) {
   $line = "$(Get-Date -Format o) [$stage] $detail"
@@ -184,16 +186,20 @@ function Start-PublicInstaller([string]$path, [string]$dataDirectory) {
   $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
   $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
   $isAdministrator = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
-  if (-not $isAdministrator) { return Start-Process -FilePath $path -PassThru }
+  if (-not $isAdministrator) {
+    $process = Start-Process -FilePath $path -PassThru
+    return [pscustomobject]@{ Id = $process.Id }
+  }
 
   $script:taskName = "HelselfPublicInstaller-$([guid]::NewGuid().ToString('N'))"
   $script:launcherPath = Join-Path $runRoot 'launch-online-installer.cmd'
   Set-Content -LiteralPath $script:launcherPath -Encoding ascii -Value @(
     '@echo off',
+    'set APPDATA=' + (Join-Path $profileRoot 'appdata'),
     "set NANPAD_TEST_DATA_DIR=$dataDirectory",
     'start "" "' + $path + '"'
   )
-  $action = New-ScheduledTaskAction -Execute $script:launcherPath
+  $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c "' + $script:launcherPath + '"')
   $limitedPrincipal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
   $definition = New-ScheduledTask -Action $action -Principal $limitedPrincipal
   Register-ScheduledTask -TaskName $script:taskName -InputObject $definition -Force | Out-Null
@@ -201,7 +207,7 @@ function Start-PublicInstaller([string]$path, [string]$dataDirectory) {
   Start-ScheduledTask -TaskName $script:taskName
   $process = Wait-ProcessPath $path 60
   if ($null -eq $process) { throw 'The restricted task did not start the public online installer.' }
-  return $process
+  return [pscustomobject]@{ Id = [int]$process.ProcessId }
 }
 
 New-Item -ItemType Directory -Path $runRoot, $installRoot, $profileRoot -Force | Out-Null
@@ -224,6 +230,8 @@ try {
   Write-Stage 'download' "downloaded public online installer to $download ($downloadedSize bytes)"
 
   $env:NANPAD_TEST_DATA_DIR = $profileRoot
+  New-Item -ItemType Directory -Path $appDataRoot -Force | Out-Null
+  $env:APPDATA = $appDataRoot
   $bootstrapper = Start-PublicInstaller $download $profileRoot
   Write-Stage 'launch' "started public online installer process $($bootstrapper.Id)"
   Wait-Window | Out-Null
@@ -267,16 +275,42 @@ try {
   Write-Stage 'result' 'PASS public online download, install, first launch and uninstall'
 }
 finally {
-  if ($null -ne $bootstrapper -and -not $bootstrapper.HasExited) { Stop-ProcessTree $bootstrapper.Id }
+  $cleanupFailure = $null
+  if ($null -ne $bootstrapper) {
+    $bootstrapperProcess = Get-Process -Id $bootstrapper.Id -ErrorAction SilentlyContinue
+    if ($null -ne $bootstrapperProcess) { Stop-ProcessTree $bootstrapper.Id }
+  }
   if ($null -ne $appProcess) {
     $remaining = Wait-ProcessPath (Join-Path $installRoot 'Helself.exe') 2
     if ($null -ne $remaining) { Stop-ProcessTree $remaining.ProcessId }
   }
+  $uninstaller = Join-Path $installRoot 'Uninstall Helself.exe'
+  if (Test-Path -LiteralPath $uninstaller) {
+    try {
+      $cleanupUninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S /currentuser' -Wait -PassThru -WindowStyle Hidden
+      Write-Stage 'cleanup' "fallback uninstaller exited with code $($cleanupUninstall.ExitCode)"
+      if ($cleanupUninstall.ExitCode -ne 0) { $cleanupFailure = 'Fallback uninstaller returned a non-zero exit code.' }
+    } catch {
+      $cleanupFailure = $_.Exception.Message
+      Write-Stage 'cleanup' "fallback uninstaller failed: $cleanupFailure"
+    }
+  }
   Remove-Item Env:NANPAD_TEST_DATA_DIR -ErrorAction SilentlyContinue
+  if ($null -ne $previousAppData) { $env:APPDATA = $previousAppData }
   if ($taskRegistered -and $null -ne $taskName) {
     Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
   }
-  if (Test-Path -LiteralPath $runRoot) { Remove-Item -LiteralPath $runRoot -Recurse -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $runRoot) {
+    try {
+      Remove-Item -LiteralPath $runRoot -Recurse -Force -ErrorAction Stop
+      Write-Stage 'cleanup' 'removed the isolated installation, profile and downloaded installer files'
+    } catch {
+      $cleanupFailure = $_.Exception.Message
+      Write-Stage 'cleanup' "isolated runner files remain: $cleanupFailure"
+    }
+  }
+  if (Test-Path -LiteralPath $runRoot) { $cleanupFailure = 'The isolated runner directory remains after cleanup.' }
   Save-Log
+  if ($null -ne $cleanupFailure) { throw $cleanupFailure }
 }
