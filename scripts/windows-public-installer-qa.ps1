@@ -8,6 +8,170 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text;
+
+public static class HelselfRestrictedProcess
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StartupInfo
+    {
+        public int Size;
+        public string Reserved;
+        public string Desktop;
+        public string Title;
+        public int X;
+        public int Y;
+        public int XSize;
+        public int YSize;
+        public int XCountChars;
+        public int YCountChars;
+        public int FillAttribute;
+        public int Flags;
+        public short ShowWindow;
+        public short Reserved2Length;
+        public IntPtr Reserved2;
+        public IntPtr StandardInput;
+        public IntPtr StandardOutput;
+        public IntPtr StandardError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInformation
+    {
+        public IntPtr Process;
+        public IntPtr Thread;
+        public int ProcessId;
+        public int ThreadId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SidAndAttributes
+    {
+        public IntPtr Sid;
+        public int Attributes;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inherit, int processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool CheckTokenMembership(IntPtr token, IntPtr sid, out bool isMember);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disabledCount, IntPtr disabled, uint deletedPrivilegeCount, IntPtr deletedPrivileges, uint restrictedCount, IntPtr restrictedSids, out IntPtr restrictedToken);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcessWithTokenW(IntPtr token, uint logonFlags, string application, StringBuilder commandLine, uint creationFlags, IntPtr environment, string currentDirectory, ref StartupInfo startup, out ProcessInformation process);
+
+    [DllImport("userenv.dll", SetLastError = true)]
+    private static extern bool CreateEnvironmentBlock(out IntPtr environment, IntPtr token, bool inherit);
+
+    [DllImport("userenv.dll", SetLastError = true)]
+    private static extern bool DestroyEnvironmentBlock(IntPtr environment);
+
+    public static int Start(string path, string appData)
+    {
+        IntPtr currentToken = IntPtr.Zero;
+        IntPtr restrictedToken = IntPtr.Zero;
+        IntPtr administratorSid = IntPtr.Zero;
+        IntPtr disabledGroup = IntPtr.Zero;
+        IntPtr userEnvironment = IntPtr.Zero;
+        IntPtr environment = IntPtr.Zero;
+        ProcessInformation process = new ProcessInformation();
+        try
+        {
+            if (!OpenProcessToken(GetCurrentProcess(), 0x01EB, out currentToken)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            var administrator = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            byte[] sid = new byte[administrator.BinaryLength];
+            administrator.GetBinaryForm(sid, 0);
+            administratorSid = Marshal.AllocHGlobal(sid.Length);
+            Marshal.Copy(sid, 0, administratorSid, sid.Length);
+            disabledGroup = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SidAndAttributes)));
+            Marshal.StructureToPtr(new SidAndAttributes { Sid = administratorSid, Attributes = 0 }, disabledGroup, false);
+            if (!CreateRestrictedToken(currentToken, 1, 1, disabledGroup, 0, IntPtr.Zero, 0, IntPtr.Zero, out restrictedToken)) throw new Win32Exception(Marshal.GetLastWin32Error());
+
+            StartupInfo startup = new StartupInfo();
+            startup.Size = Marshal.SizeOf(typeof(StartupInfo));
+            startup.Desktop = @"winsta0\default";
+            if (!CreateEnvironmentBlock(out userEnvironment, restrictedToken, false)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            var entries = new List<string>();
+            IntPtr cursor = userEnvironment;
+            while (true)
+            {
+                string entry = Marshal.PtrToStringUni(cursor);
+                if (String.IsNullOrEmpty(entry)) break;
+                if (!entry.StartsWith("APPDATA=", StringComparison.OrdinalIgnoreCase) &&
+                    !entry.StartsWith("GITHUB_", StringComparison.OrdinalIgnoreCase) &&
+                    !entry.StartsWith("ACTIONS_", StringComparison.OrdinalIgnoreCase) &&
+                    !entry.StartsWith("RUNNER_", StringComparison.OrdinalIgnoreCase) &&
+                    !entry.StartsWith("GH_", StringComparison.OrdinalIgnoreCase)) entries.Add(entry);
+                cursor = IntPtr.Add(cursor, (entry.Length + 1) * sizeof(char));
+            }
+            entries.Add("APPDATA=" + appData);
+            var block = new StringBuilder();
+            foreach (string entry in entries) block.Append(entry).Append('\0');
+            block.Append('\0');
+            environment = Marshal.StringToHGlobalUni(block.ToString());
+            var commandLine = new StringBuilder("\"" + path + "\"");
+            if (!CreateProcessWithTokenW(restrictedToken, 1, path, commandLine, 0x400, environment, System.IO.Path.GetDirectoryName(path), ref startup, out process)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return process.ProcessId;
+        }
+        finally
+        {
+            if (process.Thread != IntPtr.Zero) CloseHandle(process.Thread);
+            if (process.Process != IntPtr.Zero) CloseHandle(process.Process);
+            if (environment != IntPtr.Zero) Marshal.FreeHGlobal(environment);
+            if (userEnvironment != IntPtr.Zero) DestroyEnvironmentBlock(userEnvironment);
+            if (disabledGroup != IntPtr.Zero) Marshal.FreeHGlobal(disabledGroup);
+            if (administratorSid != IntPtr.Zero) Marshal.FreeHGlobal(administratorSid);
+            if (restrictedToken != IntPtr.Zero) CloseHandle(restrictedToken);
+            if (currentToken != IntPtr.Zero) CloseHandle(currentToken);
+        }
+    }
+
+    public static bool IsAdministrator(int processId)
+    {
+        IntPtr process = OpenProcess(0x1000, false, processId);
+        IntPtr token = IntPtr.Zero;
+        IntPtr administratorSid = IntPtr.Zero;
+        try
+        {
+            if (process == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+            if (!OpenProcessToken(process, 0x0008, out token)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            var administrator = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            byte[] sid = new byte[administrator.BinaryLength];
+            administrator.GetBinaryForm(sid, 0);
+            administratorSid = Marshal.AllocHGlobal(sid.Length);
+            Marshal.Copy(sid, 0, administratorSid, sid.Length);
+            bool isMember;
+            if (!CheckTokenMembership(token, administratorSid, out isMember)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return isMember;
+        }
+        finally
+        {
+            if (administratorSid != IntPtr.Zero) Marshal.FreeHGlobal(administratorSid);
+            if (token != IntPtr.Zero) CloseHandle(token);
+            if (process != IntPtr.Zero) CloseHandle(process);
+        }
+    }
+}
+'@
 
 $repository = 'addxiaoyi/HEL-SEIF'
 $version = $Tag.TrimStart('v')
@@ -23,6 +187,8 @@ $taskName = $null
 $taskRegistered = $false
 $launcherPath = $null
 $previousAppData = $env:APPDATA
+$previousTestData = $env:NANPAD_TEST_DATA_DIR
+$previousGitHubToken = $env:GITHUB_TOKEN
 
 function Write-Stage([string]$stage, [string]$detail) {
   $line = "$(Get-Date -Format o) [$stage] $detail"
@@ -38,6 +204,7 @@ function Save-Log {
 
 function Get-ReleaseAsset {
   $headers = @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'Helself-public-installer-qa' }
+  if ($env:GITHUB_TOKEN) { $headers.Authorization = 'Bearer ' + $env:GITHUB_TOKEN }
   $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases/tags/$Tag" -Headers $headers
   if ($release.draft -or $release.prerelease) { throw "Release $Tag is not a public stable release." }
   $asset = @($release.assets | Where-Object name -eq $assetName)
@@ -64,13 +231,16 @@ function Get-HelselfLinks {
   $roots = @(
     (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'),
     (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'),
-    (Join-Path $env:USERPROFILE 'Desktop'),
-    (Join-Path $env:PUBLIC 'Desktop')
+    (Join-Path $env:USERPROFILE 'Desktop')
   )
   foreach ($root in $roots) {
     if (Test-Path -LiteralPath $root) {
       Get-ChildItem -LiteralPath $root -Filter '*Helself*.lnk' -File -Recurse -ErrorAction SilentlyContinue
     }
+  }
+  $publicDesktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
+  if ($publicDesktop -and (Test-Path -LiteralPath $publicDesktop)) {
+    Get-ChildItem -LiteralPath $publicDesktop -Filter '*Helself*.lnk' -File -Recurse -ErrorAction SilentlyContinue
   }
 }
 
@@ -79,6 +249,31 @@ function Assert-CleanRunner {
   if (@(Get-RegistryInstallations).Count -gt 0) { throw 'The runner already has a Helself or Nanpad installation.' }
   if (@(Get-HelselfLinks).Count -gt 0) { throw 'The runner already has a Helself shortcut.' }
   if ($runKey -and $runKey.PSObject.Properties.Name -contains 'Helself') { throw 'The runner already has a Helself startup entry.' }
+  if (Test-Path -LiteralPath 'HKCU:\Software\Classes\nanpad') { throw 'The runner already has a nanpad protocol registration.' }
+  if (Test-Path -LiteralPath 'HKCU:\Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}') { throw 'The runner already has a Helself notification registration.' }
+}
+
+function Remove-StaleRegistrations {
+  $protocolKey = 'HKCU:\Software\Classes\nanpad'
+  if (Test-Path -LiteralPath $protocolKey) {
+    $protocolCommand = Get-ItemPropertyValue -LiteralPath (Join-Path $protocolKey 'shell\open\command') -Name '(default)' -ErrorAction SilentlyContinue
+    $executable = [regex]::Match($protocolCommand, '^"(?<path>.+?)"').Groups['path'].Value
+    $qaPrefix = [IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP 'helself-public-online-'))
+    if ($executable -and $executable.StartsWith($qaPrefix, [StringComparison]::OrdinalIgnoreCase) -and -not (Test-Path -LiteralPath $executable)) {
+      Remove-Item -LiteralPath $protocolKey -Recurse -Force
+      Write-Stage 'preflight-cleanup' 'removed the stale nanpad protocol registration whose target no longer exists'
+    }
+  }
+
+  $activatorKey = 'HKCU:\Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}'
+  if (Test-Path -LiteralPath $activatorKey) {
+    $serverPath = Get-ItemPropertyValue -LiteralPath (Join-Path $activatorKey 'LocalServer32') -Name '(default)' -ErrorAction SilentlyContinue
+    $qaPrefix = [IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP 'helself-public-online-'))
+    if ($serverPath -and $serverPath.StartsWith($qaPrefix, [StringComparison]::OrdinalIgnoreCase) -and -not (Test-Path -LiteralPath $serverPath)) {
+      Remove-Item -LiteralPath $activatorKey -Recurse -Force
+      Write-Stage 'preflight-cleanup' 'removed the stale notification registration whose server no longer exists'
+    }
+  }
 }
 
 function Find-Window {
@@ -114,6 +309,7 @@ function Find-Control(
   )
   foreach ($item in $items) {
     if ($item.Current.ControlType -ne $type) { continue }
+    if ($item.Current.IsOffscreen -or -not $item.Current.IsEnabled) { continue }
     if ($automationIds.Count -eq 0 -and $names.Count -eq 0) { return $item }
     if ($automationIds.Count -gt 0 -and $automationIds -contains $item.Current.AutomationId) { return $item }
     if ($names.Count -gt 0 -and $names -contains $item.Current.Name) { return $item }
@@ -131,7 +327,7 @@ function Wait-Control(
   do {
     $window = Find-Window
     if ($null -ne $window) {
-      $control = Find-Control $window $type $names $automationIds
+      $control = Find-Control -window $window -type $type -names $names -automationIds $automationIds
       if ($null -ne $control) { return $control }
     }
     Start-Sleep -Milliseconds 500
@@ -143,7 +339,7 @@ function Wait-Control(
       [System.Windows.Automation.Condition]::TrueCondition
     )
     foreach ($item in @($items | Select-Object -First 80)) {
-      Write-Stage 'uia' ("type=$($item.Current.ControlType) name=$($item.Current.Name) id=$($item.Current.AutomationId)")
+      Write-Stage 'uia' ("type=$($item.Current.ControlType) name=$($item.Current.Name) id=$($item.Current.AutomationId) offscreen=$($item.Current.IsOffscreen) enabled=$($item.Current.IsEnabled)")
     }
   }
   throw "Installer control not found: $($names -join ',') / $($automationIds -join ',')"
@@ -178,11 +374,42 @@ function Wait-ProcessPath([string]$path, [int]$seconds = 30) {
   return $null
 }
 
+function Wait-VisibleProcessPath([string]$path, [int]$seconds = 60) {
+  $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+  do {
+    $processes = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+      $_.ExecutablePath -and $_.ExecutablePath.Equals($path, [StringComparison]::OrdinalIgnoreCase)
+    })
+    foreach ($process in $processes) {
+      $windowedProcess = Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue
+      if ($windowedProcess -and $windowedProcess.MainWindowHandle -ne 0) { return $process }
+    }
+    Start-Sleep -Milliseconds 500
+  } while ([DateTime]::UtcNow -lt $deadline)
+  return $null
+}
+
 function Stop-ProcessTree([int]$processId) {
   & taskkill.exe /PID $processId /T /F 2>$null | Out-Null
 }
 
-function Start-PublicInstaller([string]$path, [string]$dataDirectory) {
+function Remove-IsolatedRegistrations([string]$appPath) {
+  $protocolKey = 'HKCU:\Software\Classes\nanpad'
+  $protocolCommand = Get-ItemPropertyValue -LiteralPath (Join-Path $protocolKey 'shell\open\command') -Name '(default)' -ErrorAction SilentlyContinue
+  if ($protocolCommand -ceq ('"' + $appPath + '" "%1"')) {
+    Remove-Item -LiteralPath $protocolKey -Recurse -Force
+    Write-Stage 'cleanup' 'removed the nanpad protocol registration for the isolated installation'
+  }
+
+  $activatorKey = 'HKCU:\Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}'
+  $serverPath = Get-ItemPropertyValue -LiteralPath (Join-Path $activatorKey 'LocalServer32') -Name '(default)' -ErrorAction SilentlyContinue
+  if ($serverPath -ceq $appPath) {
+    Remove-Item -LiteralPath $activatorKey -Recurse -Force
+    Write-Stage 'cleanup' 'removed the notification registration for the isolated installation'
+  }
+}
+
+function Start-PublicInstaller([string]$path) {
   $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
   $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
   $isAdministrator = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -191,23 +418,12 @@ function Start-PublicInstaller([string]$path, [string]$dataDirectory) {
     return [pscustomobject]@{ Id = $process.Id }
   }
 
-  $script:taskName = "HelselfPublicInstaller-$([guid]::NewGuid().ToString('N'))"
-  $script:launcherPath = Join-Path $runRoot 'launch-online-installer.cmd'
-  Set-Content -LiteralPath $script:launcherPath -Encoding ascii -Value @(
-    '@echo off',
-    'set APPDATA=' + (Join-Path $profileRoot 'appdata'),
-    "set NANPAD_TEST_DATA_DIR=$dataDirectory",
-    'start "" "' + $path + '"'
-  )
-  $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c "' + $script:launcherPath + '"')
-  $limitedPrincipal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
-  $definition = New-ScheduledTask -Action $action -Principal $limitedPrincipal
-  Register-ScheduledTask -TaskName $script:taskName -InputObject $definition -Force | Out-Null
-  $script:taskRegistered = $true
-  Start-ScheduledTask -TaskName $script:taskName
+  $processId = [HelselfRestrictedProcess]::Start($path, (Join-Path $profileRoot 'appdata'))
   $process = Wait-ProcessPath $path 60
-  if ($null -eq $process) { throw 'The restricted task did not start the public online installer.' }
-  return [pscustomobject]@{ Id = [int]$process.ProcessId }
+  if ($null -eq $process -or [int]$process.ProcessId -ne $processId) { throw 'The restricted token did not start the public online installer.' }
+  if ([HelselfRestrictedProcess]::IsAdministrator($processId)) { throw 'The public installer process still has the Administrators group enabled.' }
+  Write-Stage 'launch' 'started the public online installer with a verified non-elevated restricted token'
+  return [pscustomobject]@{ Id = $processId }
 }
 
 New-Item -ItemType Directory -Path $runRoot, $installRoot, $profileRoot -Force | Out-Null
@@ -216,6 +432,7 @@ $appProcess = $null
 try {
   Write-Stage 'preflight' "checking clean Windows x64 runner for $Tag"
   if (-not [Environment]::Is64BitOperatingSystem) { throw 'The public installer requires 64-bit Windows.' }
+  Remove-StaleRegistrations
   Assert-CleanRunner
 
   $asset = Get-ReleaseAsset
@@ -229,10 +446,11 @@ try {
   }
   Write-Stage 'download' "downloaded public online installer to $download ($downloadedSize bytes)"
 
-  $env:NANPAD_TEST_DATA_DIR = $profileRoot
   New-Item -ItemType Directory -Path $appDataRoot -Force | Out-Null
   $env:APPDATA = $appDataRoot
-  $bootstrapper = Start-PublicInstaller $download $profileRoot
+  Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+  Remove-Item Env:NANPAD_TEST_DATA_DIR -ErrorAction SilentlyContinue
+  $bootstrapper = Start-PublicInstaller $download
   Write-Stage 'launch' "started public online installer process $($bootstrapper.Id)"
   Wait-Window | Out-Null
 
@@ -250,10 +468,13 @@ try {
   Invoke-Button $start
   Write-Stage 'install' 'started the online installer download and installation'
   $launch = Wait-Control -type ([System.Windows.Automation.ControlType]::Button) -names @('开启Helself') -automationIds @('Launch') -seconds 1800
+  $appPath = Join-Path $installRoot 'Helself.exe'
+  if (-not (Test-Path -LiteralPath $appPath -PathType Leaf)) { throw 'The completed installer page appeared without the installed application.' }
+  $installedVersion = (Get-Item -LiteralPath $appPath).VersionInfo.ProductVersion
+  if ($installedVersion -notin @($version, "$version.0")) { throw "Installed version mismatch: $installedVersion vs $version." }
   Write-Stage 'install' 'online installer reached the completed page after downloading and verifying the public offline package'
   Invoke-Button $launch
-  $appPath = Join-Path $installRoot 'Helself.exe'
-  $appProcess = Wait-ProcessPath $appPath 60
+  $appProcess = Wait-VisibleProcessPath $appPath 60
   if ($null -eq $appProcess) { throw 'Installed Helself did not start from the completed installer page.' }
   Write-Stage 'first-launch' "started installed Helself process $($appProcess.ProcessId)"
   Start-Sleep -Seconds 8
@@ -267,10 +488,13 @@ try {
   $deadline = [DateTime]::UtcNow.AddSeconds(45)
   while ((Test-Path -LiteralPath $appPath) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
   if (Test-Path -LiteralPath $appPath) { throw 'Uninstall left Helself.exe in the isolated install directory.' }
+  Remove-IsolatedRegistrations $appPath
   if (@(Get-RegistryInstallations).Count -gt 0) { throw 'Uninstall left a Helself or Nanpad uninstall entry.' }
   if (@(Get-HelselfLinks).Count -gt 0) { throw 'Uninstall left a Helself shortcut.' }
   $runKey = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
   if ($runKey -and $runKey.PSObject.Properties.Name -contains 'Helself') { throw 'Uninstall left the Helself startup entry.' }
+  if (Test-Path -LiteralPath 'HKCU:\Software\Classes\nanpad') { throw 'Uninstall left the nanpad protocol registration.' }
+  if (Test-Path -LiteralPath 'HKCU:\Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}') { throw 'Uninstall left the Helself notification registration.' }
   Write-Stage 'uninstall' 'removed installed files, shortcuts, uninstall registration and startup entry'
   Write-Stage 'result' 'PASS public online download, install, first launch and uninstall'
 }
@@ -280,10 +504,8 @@ finally {
     $bootstrapperProcess = Get-Process -Id $bootstrapper.Id -ErrorAction SilentlyContinue
     if ($null -ne $bootstrapperProcess) { Stop-ProcessTree $bootstrapper.Id }
   }
-  if ($null -ne $appProcess) {
-    $remaining = Wait-ProcessPath (Join-Path $installRoot 'Helself.exe') 2
-    if ($null -ne $remaining) { Stop-ProcessTree $remaining.ProcessId }
-  }
+  $remaining = Wait-ProcessPath (Join-Path $installRoot 'Helself.exe') 2
+  if ($null -ne $remaining) { Stop-ProcessTree $remaining.ProcessId }
   $uninstaller = Join-Path $installRoot 'Uninstall Helself.exe'
   if (Test-Path -LiteralPath $uninstaller) {
     try {
@@ -295,8 +517,12 @@ finally {
       Write-Stage 'cleanup' "fallback uninstaller failed: $cleanupFailure"
     }
   }
-  Remove-Item Env:NANPAD_TEST_DATA_DIR -ErrorAction SilentlyContinue
+  if ($null -ne $previousTestData) { $env:NANPAD_TEST_DATA_DIR = $previousTestData }
+  else { Remove-Item Env:NANPAD_TEST_DATA_DIR -ErrorAction SilentlyContinue }
   if ($null -ne $previousAppData) { $env:APPDATA = $previousAppData }
+  if ($null -ne $previousGitHubToken) { $env:GITHUB_TOKEN = $previousGitHubToken }
+  else { Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue }
+  Remove-IsolatedRegistrations (Join-Path $installRoot 'Helself.exe')
   if ($taskRegistered -and $null -ne $taskName) {
     Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue

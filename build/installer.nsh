@@ -81,5 +81,14 @@
   ; 覆盖升级也会调用旧卸载器；升级不能删掉用户已经开启的自启偏好。
   ${ifNot} ${isUpdated}
     !insertmacro helselfRemoveStartup "Software\Microsoft\Windows\CurrentVersion\Run"
+    ; Electron 在当前用户注册 nanpad 协议与通知 COM 服务，卸载时只删除仍指向本安装目录的登记。
+    ReadRegStr $R0 HKCU "Software\Classes\nanpad\shell\open\command" ""
+    ${If} $R0 == '$\"$INSTDIR\Helself.exe$\" $\"%1$\"'
+      DeleteRegKey HKCU "Software\Classes\nanpad"
+    ${EndIf}
+    ReadRegStr $R0 HKCU "Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}\LocalServer32" ""
+    ${If} $R0 == '$INSTDIR\Helself.exe'
+      DeleteRegKey HKCU "Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}"
+    ${EndIf}
   ${endIf}
 !macroend

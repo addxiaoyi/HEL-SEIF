@@ -22,6 +22,7 @@ jobs:
         shell: pwsh
         env:
           HELSELF_PUBLIC_QA_LOG: ${{ runner.temp }}/helself-public-online-qa.log
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/windows-public-installer-qa.ps1 -Tag '${{ inputs.tag }}'
       - name: 保存公开安装器验收日志
         if: always()
