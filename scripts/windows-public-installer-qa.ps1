@@ -109,6 +109,7 @@ function Find-Control(
   )
   foreach ($item in $items) {
     if ($item.Current.ControlType -ne $type) { continue }
+    if ($automationIds.Count -eq 0 -and $names.Count -eq 0) { return $item }
     if ($automationIds.Count -gt 0 -and $automationIds -contains $item.Current.AutomationId) { return $item }
     if ($names.Count -gt 0 -and $names -contains $item.Current.Name) { return $item }
   }
@@ -190,7 +191,7 @@ try {
   Write-Stage 'launch' "started public online installer process $($bootstrapper.Id)"
   Wait-Window | Out-Null
 
-  $directory = Wait-Control ([System.Windows.Automation.ControlType]::Edit) @() @('Directory')
+  $directory = Wait-Control ([System.Windows.Automation.ControlType]::Edit)
   Set-Text $directory $installRoot
   $currentUser = Wait-Control ([System.Windows.Automation.ControlType]::RadioButton) @('仅当前用户') @('CurrentUser')
   $currentUser.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
