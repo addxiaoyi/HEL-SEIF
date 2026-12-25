@@ -236,20 +236,20 @@ try {
   Write-Stage 'launch' "started public online installer process $($bootstrapper.Id)"
   Wait-Window | Out-Null
 
-  $directory = Wait-Control ([System.Windows.Automation.ControlType]::Edit)
+  $directory = Wait-Control -type ([System.Windows.Automation.ControlType]::Edit)
   Set-Text $directory $installRoot
-  $currentUser = Wait-Control ([System.Windows.Automation.ControlType]::RadioButton) @('仅当前用户') @('CurrentUser')
+  $currentUser = Wait-Control -type ([System.Windows.Automation.ControlType]::RadioButton) -names @('仅当前用户') -automationIds @('CurrentUser')
   $currentUser.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-  $desktop = Wait-Control ([System.Windows.Automation.ControlType]::CheckBox) @('创建桌面快捷方式') @('Desktop')
-  $startup = Wait-Control ([System.Windows.Automation.ControlType]::CheckBox) @('登录 Windows 后启动Helself') @('Startup')
+  $desktop = Wait-Control -type ([System.Windows.Automation.ControlType]::CheckBox) -names @('创建桌面快捷方式') -automationIds @('Desktop')
+  $startup = Wait-Control -type ([System.Windows.Automation.ControlType]::CheckBox) -names @('登录 Windows 后启动Helself') -automationIds @('Startup')
   Set-Toggle $desktop $false
   Set-Toggle $startup $false
   Write-Stage 'configuration' 'selected isolated current-user installation with desktop shortcut and startup disabled'
 
-  $start = Wait-Control ([System.Windows.Automation.ControlType]::Button) @('开始安装') @('Start')
+  $start = Wait-Control -type ([System.Windows.Automation.ControlType]::Button) -names @('开始安装') -automationIds @('Start')
   Invoke-Button $start
   Write-Stage 'install' 'started the online installer download and installation'
-  $launch = Wait-Control ([System.Windows.Automation.ControlType]::Button) @('开启Helself') @('Launch') 1800
+  $launch = Wait-Control -type ([System.Windows.Automation.ControlType]::Button) -names @('开启Helself') -automationIds @('Launch') -seconds 1800
   Write-Stage 'install' 'online installer reached the completed page after downloading and verifying the public offline package'
   Invoke-Button $launch
   $appPath = Join-Path $installRoot 'Helself.exe'
