@@ -71,6 +71,9 @@ public static class HelselfRestrictedProcess
     private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
 
     [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool DuplicateTokenEx(IntPtr existingToken, uint desiredAccess, IntPtr tokenAttributes, int impersonationLevel, int tokenType, out IntPtr duplicatedToken);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool CheckTokenMembership(IntPtr token, IntPtr sid, out bool isMember);
 
     [DllImport("advapi32.dll", SetLastError = true)]
@@ -149,23 +152,26 @@ public static class HelselfRestrictedProcess
     {
         IntPtr process = OpenProcess(0x1000, false, processId);
         IntPtr token = IntPtr.Zero;
+        IntPtr impersonationToken = IntPtr.Zero;
         IntPtr administratorSid = IntPtr.Zero;
         try
         {
             if (process == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
-            if (!OpenProcessToken(process, 0x0008, out token)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            if (!OpenProcessToken(process, 0x000A, out token)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            if (!DuplicateTokenEx(token, 0x0008, IntPtr.Zero, 2, 2, out impersonationToken)) throw new Win32Exception(Marshal.GetLastWin32Error());
             var administrator = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
             byte[] sid = new byte[administrator.BinaryLength];
             administrator.GetBinaryForm(sid, 0);
             administratorSid = Marshal.AllocHGlobal(sid.Length);
             Marshal.Copy(sid, 0, administratorSid, sid.Length);
             bool isMember;
-            if (!CheckTokenMembership(token, administratorSid, out isMember)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            if (!CheckTokenMembership(impersonationToken, administratorSid, out isMember)) throw new Win32Exception(Marshal.GetLastWin32Error());
             return isMember;
         }
         finally
         {
             if (administratorSid != IntPtr.Zero) Marshal.FreeHGlobal(administratorSid);
+            if (impersonationToken != IntPtr.Zero) CloseHandle(impersonationToken);
             if (token != IntPtr.Zero) CloseHandle(token);
             if (process != IntPtr.Zero) CloseHandle(process);
         }
