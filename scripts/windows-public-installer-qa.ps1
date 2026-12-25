@@ -189,6 +189,10 @@ $launcherPath = $null
 $previousAppData = $env:APPDATA
 $previousTestData = $env:NANPAD_TEST_DATA_DIR
 $previousGitHubToken = $env:GITHUB_TOKEN
+$primaryFailure = $null
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
+$requiresRestrictedToken = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
 
 function Write-Stage([string]$stage, [string]$detail) {
   $line = "$(Get-Date -Format o) [$stage] $detail"
@@ -393,6 +397,13 @@ function Stop-ProcessTree([int]$processId) {
   & taskkill.exe /PID $processId /T /F 2>$null | Out-Null
 }
 
+function Stop-InstallerProcesses([string]$path) {
+  $processes = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.ExecutablePath -and $_.ExecutablePath.Equals($path, [StringComparison]::OrdinalIgnoreCase)
+  })
+  foreach ($process in $processes) { Stop-ProcessTree ([int]$process.ProcessId) }
+}
+
 function Remove-IsolatedRegistrations([string]$appPath) {
   $protocolKey = 'HKCU:\Software\Classes\nanpad'
   $protocolCommand = Get-ItemPropertyValue -LiteralPath (Join-Path $protocolKey 'shell\open\command') -Name '(default)' -ErrorAction SilentlyContinue
@@ -410,19 +421,19 @@ function Remove-IsolatedRegistrations([string]$appPath) {
 }
 
 function Start-PublicInstaller([string]$path) {
-  $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
-  $principal = New-Object System.Security.Principal.WindowsPrincipal($identity)
-  $isAdministrator = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
-  if (-not $isAdministrator) {
+  if (-not $requiresRestrictedToken) {
     $process = Start-Process -FilePath $path -PassThru
     return [pscustomobject]@{ Id = $process.Id }
   }
 
-  $processId = [HelselfRestrictedProcess]::Start($path, (Join-Path $profileRoot 'appdata'))
-  $process = Wait-ProcessPath $path 60
-  if ($null -eq $process -or [int]$process.ProcessId -ne $processId) { throw 'The restricted token did not start the public online installer.' }
-  if ([HelselfRestrictedProcess]::IsAdministrator($processId)) { throw 'The public installer process still has the Administrators group enabled.' }
-  Write-Stage 'launch' 'started the public online installer with a verified non-elevated restricted token'
+  Write-Stage 'launch' 'starting the public online installer with a restricted token'
+  try {
+    $processId = [HelselfRestrictedProcess]::Start($path, (Join-Path $profileRoot 'appdata'))
+  } catch {
+    Write-Stage 'launch-failure' $_.Exception.Message
+    throw
+  }
+  Write-Stage 'launch' 'created the public online installer with a restricted token'
   return [pscustomobject]@{ Id = $processId }
 }
 
@@ -452,6 +463,10 @@ try {
   Remove-Item Env:NANPAD_TEST_DATA_DIR -ErrorAction SilentlyContinue
   $bootstrapper = Start-PublicInstaller $download
   Write-Stage 'launch' "started public online installer process $($bootstrapper.Id)"
+  $installerProcess = Wait-ProcessPath $download 60
+  if ($null -eq $installerProcess) { throw 'The public online installer process did not remain available after launch.' }
+  if ($requiresRestrictedToken -and [HelselfRestrictedProcess]::IsAdministrator([int]$installerProcess.ProcessId)) { throw 'The public installer process still has the Administrators group enabled.' }
+  if ($requiresRestrictedToken) { Write-Stage 'launch' 'verified the public installer is running with the Administrators group disabled' }
   Wait-Window | Out-Null
 
   $directory = Wait-Control -type ([System.Windows.Automation.ControlType]::Edit)
@@ -497,6 +512,10 @@ try {
   if (Test-Path -LiteralPath 'HKCU:\Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}') { throw 'Uninstall left the Helself notification registration.' }
   Write-Stage 'uninstall' 'removed installed files, shortcuts, uninstall registration and startup entry'
   Write-Stage 'result' 'PASS public online download, install, first launch and uninstall'
+} catch {
+  $primaryFailure = $_.Exception
+  Write-Stage 'failure' $primaryFailure.Message
+  throw
 }
 finally {
   $cleanupFailure = $null
@@ -504,6 +523,7 @@ finally {
     $bootstrapperProcess = Get-Process -Id $bootstrapper.Id -ErrorAction SilentlyContinue
     if ($null -ne $bootstrapperProcess) { Stop-ProcessTree $bootstrapper.Id }
   }
+  Stop-InstallerProcesses $download
   $remaining = Wait-ProcessPath (Join-Path $installRoot 'Helself.exe') 2
   if ($null -ne $remaining) { Stop-ProcessTree $remaining.ProcessId }
   $uninstaller = Join-Path $installRoot 'Uninstall Helself.exe'
@@ -527,16 +547,23 @@ finally {
     Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
   }
-  if (Test-Path -LiteralPath $runRoot) {
+  for ($attempt = 0; $attempt -lt 6; $attempt++) {
+    Stop-InstallerProcesses $download
+    if ($null -eq (Wait-ProcessPath $download 2)) { break }
+    Start-Sleep -Seconds 1
+  }
+  for ($attempt = 0; $attempt -lt 10 -and (Test-Path -LiteralPath $runRoot); $attempt++) {
     try {
       Remove-Item -LiteralPath $runRoot -Recurse -Force -ErrorAction Stop
       Write-Stage 'cleanup' 'removed the isolated installation, profile and downloaded installer files'
     } catch {
       $cleanupFailure = $_.Exception.Message
-      Write-Stage 'cleanup' "isolated runner files remain: $cleanupFailure"
+      Write-Stage 'cleanup' "isolated runner files remain on attempt $($attempt + 1): $cleanupFailure"
+      Start-Sleep -Seconds 1
     }
   }
   if (Test-Path -LiteralPath $runRoot) { $cleanupFailure = 'The isolated runner directory remains after cleanup.' }
+  if ($null -ne $cleanupFailure) { Write-Stage 'cleanup-failure' $cleanupFailure }
   Save-Log
-  if ($null -ne $cleanupFailure) { throw $cleanupFailure }
+  if ($null -ne $cleanupFailure -and $null -eq $primaryFailure) { throw $cleanupFailure }
 }
