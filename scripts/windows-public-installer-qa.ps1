@@ -1,7 +1,8 @@
 param(
   [Parameter(Mandatory = $true)]
   [ValidatePattern('^v\d+\.\d+\.\d+$')]
-  [string]$Tag
+  [string]$Tag,
+  [switch]$HelperOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,9 +16,19 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
-public static class HelselfRestrictedProcess
+public sealed class HelselfRestrictedProcess : IDisposable
 {
+    private readonly SafeWaitHandle handle;
+    public int Id { get; private set; }
+
+    private HelselfRestrictedProcess(IntPtr process, int id)
+    {
+        handle = new SafeWaitHandle(process, true);
+        Id = id;
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct StartupInfo
     {
@@ -66,6 +77,12 @@ public static class HelselfRestrictedProcess
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr handle);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetExitCodeProcess(SafeWaitHandle process, out uint exitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint WaitForSingleObject(SafeWaitHandle handle, uint milliseconds);
+
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
 
@@ -87,7 +104,7 @@ public static class HelselfRestrictedProcess
     [DllImport("userenv.dll", SetLastError = true)]
     private static extern bool DestroyEnvironmentBlock(IntPtr environment);
 
-    public static int Start(string path, string appData, string localAppData, string temp, string arguments)
+    public static HelselfRestrictedProcess Start(string path, string appData, string localAppData, string temp, string arguments, string diagnosticsPath)
     {
         IntPtr currentToken = IntPtr.Zero;
         IntPtr restrictedToken = IntPtr.Zero;
@@ -132,13 +149,16 @@ public static class HelselfRestrictedProcess
             entries.Add("LOCALAPPDATA=" + localAppData);
             entries.Add("TEMP=" + temp);
             entries.Add("TMP=" + temp);
+            if (!String.IsNullOrWhiteSpace(diagnosticsPath)) entries.Add("HELSELF_WINDOWS_SHELL_DIAGNOSTICS=" + diagnosticsPath);
             var block = new StringBuilder();
             foreach (string entry in entries) block.Append(entry).Append('\0');
             block.Append('\0');
             environment = Marshal.StringToHGlobalUni(block.ToString());
             var commandLine = new StringBuilder("\"" + path + "\"" + (String.IsNullOrWhiteSpace(arguments) ? "" : " " + arguments));
             if (!CreateProcessWithTokenW(restrictedToken, 1, path, commandLine, 0x400, environment, System.IO.Path.GetDirectoryName(path), ref startup, out process)) throw new Win32Exception(Marshal.GetLastWin32Error());
-            return process.ProcessId;
+            var launched = new HelselfRestrictedProcess(process.Process, process.ProcessId);
+            process.Process = IntPtr.Zero;
+            return launched;
         }
         finally
         {
@@ -181,6 +201,26 @@ public static class HelselfRestrictedProcess
             if (process != IntPtr.Zero) CloseHandle(process);
         }
     }
+
+    public bool WaitForExit(uint milliseconds)
+    {
+        uint state = WaitForSingleObject(handle, milliseconds);
+        if (state == 0) return true;
+        if (state == 258) return false;
+        throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    public uint ExitCode
+    {
+        get
+        {
+            uint exitCode;
+            if (!GetExitCodeProcess(handle, out exitCode)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            return exitCode;
+        }
+    }
+
+    public void Dispose() { handle.Dispose(); }
 }
 '@
 
@@ -658,13 +698,88 @@ function Start-PublicInstaller([string]$path, [string]$arguments = '') {
 
   Write-Stage 'launch' 'starting the public online installer with a restricted token' | Out-Null
   try {
-    $processId = [HelselfRestrictedProcess]::Start($path, $appDataRoot, $localAppDataRoot, $payloadRoot, $arguments)
+    $process = [HelselfRestrictedProcess]::Start($path, $appDataRoot, $localAppDataRoot, $payloadRoot, $arguments, $null)
   } catch {
     Write-Stage 'launch-failure' $_.Exception.Message | Out-Null
     throw
   }
-  Write-Stage 'launch' 'created the public online installer with a restricted token' | Out-Null
-  return [pscustomobject]@{ Id = $processId }
+  try {
+    Write-Stage 'launch' 'created the public online installer with a restricted token' | Out-Null
+    return [pscustomobject]@{ Id = $process.Id }
+  } finally {
+    $process.Dispose()
+  }
+}
+
+function Invoke-RestrictedShortcutHelperSmoke {
+  $helper = Join-Path $PSScriptRoot '..\release\windows-shell\Helself.WindowsShell.exe'
+  if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
+    throw 'The Windows Shell helper must be built before restricted-token verification.'
+  }
+
+  $shortcutDirectory = Join-Path $runRoot 'shortcut-smoke'
+  New-Item -ItemType Directory -Path $shortcutDirectory, $appDataRoot, $localAppDataRoot, $payloadRoot -Force | Out-Null
+  $target = Join-Path $shortcutDirectory 'Helself.exe'
+  $icon = Join-Path $PSScriptRoot '..\build\icon.ico'
+  $shortcut = Join-Path $shortcutDirectory 'Helself.lnk'
+  $diagnostics = Join-Path $shortcutDirectory 'helper-diagnostics.log'
+  [IO.File]::WriteAllBytes($target, [byte[]]@(77, 90))
+
+  $shell = New-Object -ComObject WScript.Shell
+  $link = $null
+  try {
+    $link = $shell.CreateShortcut($shortcut)
+    $link.TargetPath = $target
+    $link.WorkingDirectory = $shortcutDirectory
+    $link.IconLocation = "$icon,0"
+    $link.Save()
+  } finally {
+    if ($null -ne $link -and [Runtime.InteropServices.Marshal]::IsComObject($link)) {
+      [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($link)
+    }
+    if ([Runtime.InteropServices.Marshal]::IsComObject($shell)) {
+      [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+    }
+  }
+
+  $arguments = '--shortcut "{0}" --target "{1}" --icon "{2}"' -f $shortcut, $target, $icon
+  $tokenSummary = 'a token with the Administrators group disabled'
+  try {
+    $process = [HelselfRestrictedProcess]::Start($helper, $appDataRoot, $localAppDataRoot, $payloadRoot, $arguments, $diagnostics)
+  } catch [System.ComponentModel.Win32Exception] {
+    if ($_.Exception.NativeErrorCode -ne 1314 -or $requiresRestrictedToken) { throw }
+    $previousDiagnosticsPath = $env:HELSELF_WINDOWS_SHELL_DIAGNOSTICS
+    $env:HELSELF_WINDOWS_SHELL_DIAGNOSTICS = $diagnostics
+    try {
+      $process = Start-Process -FilePath $helper -ArgumentList $arguments -WorkingDirectory (Split-Path -Parent $helper) -PassThru -WindowStyle Hidden
+    } finally {
+      if ($null -eq $previousDiagnosticsPath) { Remove-Item Env:HELSELF_WINDOWS_SHELL_DIAGNOSTICS -ErrorAction SilentlyContinue }
+      else { $env:HELSELF_WINDOWS_SHELL_DIAGNOSTICS = $previousDiagnosticsPath }
+    }
+    $tokenSummary = 'the current standard-user token'
+    Write-Stage 'shortcut-smoke' 'restricted-token creation is unavailable; running the helper as this standard-user session'
+  }
+  Write-Stage 'shortcut-smoke' "launched shortcut helper $($process.Id) with $tokenSummary"
+  $helperTimeoutMs = 20000
+  try {
+    if (-not $process.WaitForExit($helperTimeoutMs)) {
+      Write-Stage 'shortcut-smoke' "shortcut helper did not exit within 20 seconds with $tokenSummary"
+      Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+      [void]$process.WaitForExit($helperTimeoutMs)
+      throw "The shortcut helper did not exit with $tokenSummary."
+    }
+    $helperExitCode = $process.ExitCode
+    Write-Stage 'shortcut-smoke' "Windows process exit code is $helperExitCode"
+    if ($helperExitCode -ne 0) {
+      throw "The shortcut helper failed with exit code $helperExitCode with $tokenSummary."
+    }
+    Write-Stage 'shortcut-smoke' "shortcut metadata update returned exit code $helperExitCode"
+  } finally {
+    $process.Dispose()
+    if (Test-Path -LiteralPath $diagnostics -PathType Leaf) {
+      Get-Content -LiteralPath $diagnostics | ForEach-Object { Write-Stage 'shortcut-smoke-diagnostic' $_ | Out-Null }
+    }
+  }
 }
 
 New-Item -ItemType Directory -Path $runRoot, $installRoot, $profileRoot -Force | Out-Null
@@ -675,6 +790,10 @@ try {
   if (-not [Environment]::Is64BitOperatingSystem) { throw 'The public installer requires 64-bit Windows.' }
   Remove-StaleRegistrations
   Assert-CleanRunner
+  if ($HelperOnly) {
+    Invoke-RestrictedShortcutHelperSmoke
+    return
+  }
 
   $asset = Get-ReleaseAsset -name $assetName
   Write-Stage 'release' "public asset size advertised as $($asset.size) bytes"
@@ -834,7 +953,11 @@ finally {
   }
   if ($null -ne $cleanupFailure) { Write-Stage 'cleanup-failure' $cleanupFailure }
   if ($null -eq $cleanupFailure -and $null -eq $primaryFailure) {
-    Write-Stage 'result' 'PASS public online download, install, first launch, uninstall and cleanup'
+    if ($HelperOnly) {
+      Write-Stage 'result' 'PASS Shell Link identity helper and cleanup'
+    } else {
+      Write-Stage 'result' 'PASS public online download, install, first launch, uninstall and cleanup'
+    }
   }
   Save-Log
   if ($null -ne $cleanupFailure -and $null -eq $primaryFailure) { throw $cleanupFailure }

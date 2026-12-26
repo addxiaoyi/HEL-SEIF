@@ -18,6 +18,14 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: 验证限制用户令牌下的快捷方式辅助程序
+        shell: pwsh
+        env:
+          HELSELF_PUBLIC_QA_TAG: ${{ inputs.tag }}
+          HELSELF_PUBLIC_QA_LOG: ${{ runner.temp }}/helself-public-shortcut-qa.log
+        run: |
+          node scripts/build-windows-shell.mjs
+          ./scripts/windows-public-installer-qa.ps1 -Tag $env:HELSELF_PUBLIC_QA_TAG -HelperOnly
       - name: 从 GitHub Release 下载并验收公开在线安装器
         shell: pwsh
         env:
@@ -30,6 +38,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: windows-public-online-installer-${{ inputs.tag }}
-          path: ${{ runner.temp }}/helself-public-online-qa.log
+          path: |
+            ${{ runner.temp }}/helself-public-shortcut-qa.log
+            ${{ runner.temp }}/helself-public-online-qa.log
           if-no-files-found: warn
           retention-days: 14
