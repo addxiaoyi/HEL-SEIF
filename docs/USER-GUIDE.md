@@ -2,11 +2,11 @@
 
 ## 安装与升级
 
-Windows x64 当前正式版为 1.17.13。请从同一版本的附件中选择适合的下载方式。[GitHub Releases · v1.17.13](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.13)
+Windows x64 下一正式版为 1.17.14。公开后请从同一版本的附件中选择适合的下载方式。[GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases)
 
-- **在线安装**。运行 `Helself-1.17.13-online-setup.exe`，选择目录和安装偏好后，引导器会从 GitHub 下载同版本的完整安装包。网络中断后可重试。
-- **离线安装**。提前下载 `Helself-1.17.13-setup.exe`，适合安装时无法访问 GitHub 的电脑。
-- **免安装**。下载 `Helself-1.17.13-portable-x64.zip`，按下方「便携版」说明解压使用。
+- **在线安装**。运行 `Helself-1.17.14-online-setup.exe`，选择目录和安装偏好后，引导器会从 GitHub 下载同版本的完整安装包。网络中断后可重试。
+- **离线安装**。提前下载 `Helself-1.17.14-setup.exe`，适合安装时无法访问 GitHub 的电脑。
+- **免安装**。下载 `Helself-1.17.14-portable-x64.zip`，按下方「便携版」说明解压使用。
 
 本版 Windows 程序采用未签名发布，系统可能显示未知发布者或 SmartScreen 提示。使用 1.17.3 的用户请先阅读[历史版本迁移指南](WINDOWS-HISTORICAL-UPGRADE.md)。
 

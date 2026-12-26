@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://addxiaoyi.github.io/HEL-SEIF/">产品主页</a> ·
-  <a href="https://github.com/addxiaoyi/HEL-SEIF/releases">版本发布（1.17.13）</a> ·
+  <a href="https://github.com/addxiaoyi/HEL-SEIF/releases">版本发布（1.17.14）</a> ·
   <a href="docs/USER-GUIDE.md">使用教程</a> ·
   <a href="docs/SECURITY.md">安全与备份</a> ·
   <a href="CHANGELOG.md">更新日志</a>
@@ -29,9 +29,9 @@
 
 [社区友链 · LINUX DO](https://linux.do/) · 真诚、友善、团结、专业。
 
-## 1.17.13 开发与验收（已公开发布）
+## 1.17.14 开发与验收（准备发布）
 
-2026-11-20：本版开发、打包和 Windows x64 全新安装及同版本覆盖验收已通过，并已在 GitHub Releases 公开发布。本版按维护者选择以未签名 Windows 安装包发布；下载时请核对同一 Release 的 SHA256。2026-12-25 本机 Windows x64 从公开在线引导器完成载荷下载、安装、首次启动及卸载。2026-12-26 托管 runner 对 v1.17.13 公开附件的复验在快捷方式身份初始化阶段收到退出码 1。源码改用 NSIS `ExecWait` 后，重建包已通过托管 Windows 安装验收，公开下载链路待新版发布后复验。
+2026-12-26：本补丁版包含 Windows NSIS 快捷方式 helper 的 `ExecWait` 修复和前端按需加载改动。源码提交已通过既有 Windows 重建包验收，下一步由正式发布流水线生成并验证 `v1.17.14` 公开附件。签名材料和真实外部服务配置仍待准备。
 
 - 同步读取本地资料失败时立即中止，避免把读取错误当成删除同步到其他设备。
 - 普通文档保存增加版本校验；冲突时保留本地草稿，可另存副本，避免覆盖另一端修改。
@@ -41,7 +41,7 @@
 - 本轮更新恢复验证用真实 NSIS 更新引擎、Windows ACL 和重启后的 Electron 进程覆盖损坏包重下、断线重试、权限恢复、安装器启动重试、已验证缓存恢复及拒绝降级，隔离更新载荷不会被执行。源码提交 `eb0e81e` 已通过 lint、类型检查、原生构建、更新恢复、真实打包、全新安装、首次启动、同版本覆盖、资料保留和卸载清理。[Windows 验收 #51892662937](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/51892662937)
 - 真实模型、邮箱和云端探针的准备要求与逐项验收方法见 [发布流程记录](docs/RELEASING.md#真实模型邮箱和云端探针联调)，实际联调仍待专用配置。
 
-完整 `npm test` 已通过 1,363 项测试，类型检查、三种前端构建及完整 CI 通过；新安装、首次启动、同版本覆盖、资料保留和卸载已在一次性 Windows 环境验证。详细结果、产物摘要与外部服务验收边界见 [1.17.13 说明](docs/releases/v1.17.13.md) 和 [本轮验收记录](docs/QA-2026-11-19.md)。下载仅以 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 实际公开的附件为准。
+2026-12-26 本地类型检查、lint、桌面构建和网页版构建均通过。v1.17.14 的正式附件、公开在线安装、首次启动及卸载结果将在发布后补充。当前安装验收证据和后续工作见 [1.17.14 说明](docs/releases/v1.17.14.md) 和 [本轮验收记录](docs/QA-2026-11-19.md)。下载以 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 实际公开的附件为准。
 
 ### 1.17.3
 
@@ -176,9 +176,9 @@
 
 ## 安装与首次使用
 
-1.17.13 安装包已在 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.13) 公开发布。下面是正式附件的使用步骤，也可以按下方开发流程运行源码。
+1.17.14 安装包将在 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 公开后提供。下面是正式附件的使用步骤，也可以按下方开发流程运行源码。
 
-1. 在 GitHub Releases 获取 Windows x64 安装包 `Helself-1.17.13-setup.exe`，或免安装便携版 `Helself-1.17.13-portable-x64.zip`；没有对应附件时不要使用自行拼接的下载地址。
+1. 在 GitHub Releases 获取 Windows x64 安装包 `Helself-1.17.14-setup.exe`，或免安装便携版 `Helself-1.17.14-portable-x64.zip`；没有对应附件时不要使用自行拼接的下载地址。
 2. 运行安装程序前，核对同一 Release 中的 `SHA256SUMS.txt` 和 `WINDOWS-SIGNATURES.json`，然后选择安装位置。
 3. 首次启动可选择「使用 Linux.do 登录」绑定主身份，也可直接使用默认工作区名称。创建 10 至 256 位本地主密码并再次确认，头像可稍后设置；Linux.do 登录不代替主密码，也不能找回主密码。
 4. 已有密钥库的用户确认工作区名称及原主密码即可继续，升级不会自动删除资产或演示记录。
@@ -394,7 +394,7 @@ npm run web:build
 npm run desktop:dist -- --win --x64 --publish never
 ```
 
-本版新安装包的目标输出目录为 `release/v1.17.13/`。`npm run desktop:online` 在离线包完成后生成原生在线安装器，`npm run desktop:portable` 生成便携版，`npm run extension:build` 生成配套浏览器扩展目录。打包排除后端测试文件；日常资产、私钥和登录令牌不属于构建输入。发布流程及验收要求见 [发布说明](docs/RELEASING.md)，本版状态见 [v1.17.13 说明](docs/releases/v1.17.13.md)。Windows 原生终端的编译与测试使用 `npm run terminal:build`；完整安装、覆盖升级和卸载在一次性 Windows runner 验收。
+本版新安装包的目标输出目录为 `release/v1.17.14/`。`npm run desktop:online` 在离线包完成后生成原生在线安装器，`npm run desktop:portable` 生成便携版，`npm run extension:build` 生成配套浏览器扩展目录。打包排除后端测试文件；日常资产、私钥和登录令牌不属于构建输入。发布流程及验收要求见 [发布说明](docs/RELEASING.md)，本轮验收记录见 [QA 记录](docs/QA-2026-11-19.md)。Windows 原生终端的编译与测试使用 `npm run terminal:build`；完整安装、覆盖升级和卸载在一次性 Windows runner 验收。
 
 ## 项目结构
 

@@ -2,9 +2,9 @@
 
 当前发布目标为 Windows x64 NSIS 安装包。其他平台的打包配置不代表已验证可发布。
 
-当前正式版本为 1.17.13，开发记录日期为 2026-11-19，2026-11-20 完成验收整理并公开 GitHub Release。源码、产物及完整安装验收见 [本版说明](releases/v1.17.13.md) 与 [本轮验收记录](QA-2026-11-19.md)。`package-desktop.mjs` 强制禁止发布并拒绝其他发布模式，正式 Release 由最后独立的 GitHub 上传步骤创建。
+当前正式公开版本为 1.17.13，下一补丁版本为 1.17.14。`v1.17.14` 从当前修复提交重新打包，源码、产物及安装验收以新 Release 为准。`package-desktop.mjs` 强制禁止发布并拒绝其他发布模式，正式 Release 由最后独立的 GitHub 上传步骤创建。
 
-当前分支包含发布后的前端性能维护改动，尚未重新生成或替换 v1.17.13 的公开附件。首页监控卡、资产详情、SSH 终端、命令面板、资产表单、邮件阅读器和设置分组改为按需加载，Markdown 解析器只在导入或保存 Markdown 内容时加载，文档编辑器、Recharts 图表和网页终端也在进入对应页面或面板时加载。最新桌面和网页构建的初始入口分别为 464.39 kB 和 464.34 kB，gzip 分别为 142.41 kB 和 142.39 kB，构建报告不再出现无效动态导入警告。文档列表壳约 13.52 kB，编辑器约 423.18 kB，图表约 345.83 kB，终端约 331.17 kB。需要发布这些改动时，应提高版本并重新执行完整打包、签名、在线安装和升级验收。
+当前分支包含发布后的前端性能维护改动，尚未生成或替换 v1.17.14 的公开附件。`v1.17.13` 公开附件保留原构建批次。首页监控卡、资产详情、SSH 终端、命令面板、资产表单、邮件阅读器和设置分组改为按需加载，Markdown 解析器只在导入或保存 Markdown 内容时加载，文档编辑器、Recharts 图表和网页终端也在进入对应页面或面板时加载。最新桌面和网页构建的初始入口分别为 464.39 kB 和 464.34 kB，gzip 分别为 142.41 kB 和 142.39 kB，构建报告不再出现无效动态导入警告。文档列表壳约 13.52 kB，编辑器约 423.18 kB，图表约 345.83 kB，终端约 331.17 kB。
 
 更新器在下载失败或校验失败后清理无效安装包并保留可用版本信息，桌面更新页提供“重新下载”；安装准备或安装器启动失败时保留已校验载荷并提供“重试安装”。Windows 专用 `node scripts/updater-engine-integration.mjs` 使用真实 NSIS 更新引擎、隔离 HTTP 服务、Windows ACL 和已退出进程后重启的 Electron 进程，验证损坏包拒绝后重下、半途断线后重试、写入权限恢复后的安装重试、安装器启动错误后的重试、应用重启后恢复已校验更新缓存、并发请求合并和禁止降级。隔离载荷使用替代安装入口，完整安装升级与用户资料保留由安装验收脚本执行。源码提交 `eb0e81e` 已通过这两类 Windows 验收，包含 `ExecWait` 快捷方式 helper 修复后的重建包安装、首次启动、覆盖升级和卸载。公开在线安装链路需在新版发布后再次验证。[Windows 验收 #51892662937](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/51892662937)
 
@@ -48,7 +48,7 @@ node scripts/build-site.mjs release/pages-release.json release/site
 
 ## 版本准备
 
-核对 package.json、package-lock.json 根版本、browser-extension/manifest.json 与 src/lib/changelog.ts 的当前版本均为 1.17.13，日期为 2026-11-19。执行 `node scripts/write-changelog.mjs` 同步 CHANGELOG.md；生成器接受单行或多行字符串数组，非法输入会在写入前失败。本版说明保存在 `docs/releases/v1.17.13.md`，证据集中到 `docs/QA-2026-11-19.md`，旧 QA 记录保留其历史范围。README 的当前安装示例、构建目录与教程应一致，历史版本说明不做全局替换。
+核对 package.json、package-lock.json 根版本、browser-extension/manifest.json 与 src/lib/changelog.ts 的当前版本均为 1.17.14。执行 `node scripts/write-changelog.mjs` 同步 CHANGELOG.md。`v1.17.13` 说明保留历史范围，`v1.17.14` 发布说明需在正式上传前补齐。README 的当前安装示例、构建目录与教程应一致，历史版本说明不做全局替换。
 
 ## 必须验证
 
@@ -88,11 +88,11 @@ npm run extension:build
 
 打包脚本将主进程及编译后的界面放入系统临时目录中的独立暂存区，使用仓库锁文件版本安装 `ssh2`、`electron-updater`、`imapflow`、`openai`、`minisearch`、`nodemailer`、`mailparser`、`html-to-text`、`sanitize-html`、`unified`、`remark-parse`、`remark-gfm`、`js-yaml`、`@noble/hashes` 及其运行依赖（清单在 `scripts/package-stage.mjs`，主进程新引用的第三方包没有加入清单时打包会直接报错），再通过 electron-builder 内置的目录遍历器收集依赖，避免将网页构建工具装进桌面包。暂存区先解析真实路径，npm 子进程只通过工作目录定位项目，避免 macOS 符号链接路径与 `--prefix` 解析不一致。排除可选原生加速模块，SSH 使用库自带的 JavaScript 实现；无需 Visual Studio 编译环境。复用本机已安装的同版本 Electron，输出到 `release/v版本号/`；构建结束清理暂存区。
 
-安装包生成后检查版本和包内容，运行 `node scripts/release-smoke.mjs release/v1.17.13/win-unpacked/Helself.exe` 和 `node scripts/packaged-profile-integration.mjs release/v1.17.13/win-unpacked/Helself.exe` 验证打包程序及资料重启保留。这些脚本使用独立临时数据目录，不修改日常资料；完整试装仍交给一次性 Windows runner。
+安装包生成后检查版本和包内容，运行 `node scripts/release-smoke.mjs release/v1.17.14/win-unpacked/Helself.exe` 和 `node scripts/packaged-profile-integration.mjs release/v1.17.14/win-unpacked/Helself.exe` 验证打包程序及资料重启保留。这些脚本使用独立临时数据目录，不修改日常资料；完整试装仍交给一次性 Windows runner。
 
-记录最终源码提交、各命令的实际结果、签名状态及尚未验收的边界。重新计算最终产物摘要，补齐 `release/v1.17.13/BUILD-VERIFICATION.json` 和 `SHA256SUMS.txt`，核对安装器、在线载荷、便携版和更新元数据来自同一批构建。不得沿用 2026-11-05 候选包的大小、摘要或测试数量。
+记录最终源码提交、各命令的实际结果、签名状态及尚未验收的边界。重新计算最终产物摘要，补齐 `release/v1.17.14/BUILD-VERIFICATION.json` 和 `SHA256SUMS.txt`，核对安装器、在线载荷、便携版和更新元数据来自同一批构建。不得沿用 2026-11-05 候选包的大小、摘要或测试数量。
 
-发布时显式选择源码、文档和必要资源，不提交临时截图、日志、用户数据或运行目录。将发布标签指向已经验证的提交，再由正式流程上传 `Helself-1.17.13-setup.exe`、在线引导器、便携版 ZIP、浏览器扩展包、`SHA256SUMS.txt` 及应用内更新附件。创建 Release 后再验证公开下载及 Pages 版本展示；完成开发或本地打包不等于已经公开发布。
+发布时显式选择源码、文档和必要资源，不提交临时截图、日志、用户数据或运行目录。将 `v1.17.14` 标签指向已经验证的提交，再由正式流程上传 `Helself-1.17.14-setup.exe`、在线引导器、便携版 ZIP、浏览器扩展包、`SHA256SUMS.txt` 及应用内更新附件。创建 Release 后再验证公开下载及 Pages 版本展示；完成开发或本地打包不等于已经公开发布。
 
 1.3.1 的 Windows 正式发布流水线额外运行 `passwords-desktop-integration.mjs` 验证实际打包程序的 CSV、加密库、后台资产同步、锁库与文档保存，并在 `extension:build` 后运行 `browser-companion-integration.mjs` 加载真实扩展，覆盖原生表单整页导航、多账号填写与文档提示。依赖中文界面标签的 Electron 测试必须显式设置 `locale: "zh-CN"`，不能依赖开发机的系统语言。测试只使用独立临时资料和合成账号，不读取真实浏览器密码库；真实浏览器原生 CSV 导入结果与第三方在线文档兼容性应单独记录。
 
