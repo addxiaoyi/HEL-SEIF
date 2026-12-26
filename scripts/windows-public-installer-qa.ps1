@@ -94,7 +94,7 @@ public static class HelselfRestrictedProcess
     [DllImport("userenv.dll", SetLastError = true)]
     private static extern bool DestroyEnvironmentBlock(IntPtr environment);
 
-    public static int Start(string path, string appData, string arguments)
+    public static int Start(string path, string appData, string localAppData, string arguments)
     {
         IntPtr currentToken = IntPtr.Zero;
         IntPtr restrictedToken = IntPtr.Zero;
@@ -126,6 +126,7 @@ public static class HelselfRestrictedProcess
                 string entry = Marshal.PtrToStringUni(cursor);
                 if (String.IsNullOrEmpty(entry)) break;
                 if (!entry.StartsWith("APPDATA=", StringComparison.OrdinalIgnoreCase) &&
+                    !entry.StartsWith("LOCALAPPDATA=", StringComparison.OrdinalIgnoreCase) &&
                     !entry.StartsWith("GITHUB_", StringComparison.OrdinalIgnoreCase) &&
                     !entry.StartsWith("ACTIONS_", StringComparison.OrdinalIgnoreCase) &&
                     !entry.StartsWith("RUNNER_", StringComparison.OrdinalIgnoreCase) &&
@@ -133,6 +134,7 @@ public static class HelselfRestrictedProcess
                 cursor = IntPtr.Add(cursor, (entry.Length + 1) * sizeof(char));
             }
             entries.Add("APPDATA=" + appData);
+            entries.Add("LOCALAPPDATA=" + localAppData);
             var block = new StringBuilder();
             foreach (string entry in entries) block.Append(entry).Append('\0');
             block.Append('\0');
@@ -212,9 +214,11 @@ $download = Join-Path $runRoot $assetName
 $installRoot = Join-Path $runRoot 'install'
 $profileRoot = Join-Path $runRoot 'profile'
 $appDataRoot = Join-Path $profileRoot 'appdata'
+$localAppDataRoot = Join-Path $profileRoot 'localappdata'
 $logPath = if ($env:HELSELF_PUBLIC_QA_LOG) { $env:HELSELF_PUBLIC_QA_LOG } else { Join-Path $env:RUNNER_TEMP 'helself-public-online-qa.log' }
 $log = [System.Collections.Generic.List[string]]::new()
 $previousAppData = $env:APPDATA
+$previousLocalAppData = $env:LOCALAPPDATA
 $previousTestData = $env:NANPAD_TEST_DATA_DIR
 $previousGitHubToken = $env:GITHUB_TOKEN
 $primaryFailure = $null
@@ -252,29 +256,35 @@ function Write-InstallationDiagnostic {
     Write-Stage 'diagnostic' ("installed file $path exists=$(Test-Path -LiteralPath $path -PathType Leaf)") | Out-Null
   }
   if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { return }
-  $shortcuts = @(Get-HelselfLinks)
-  foreach ($shortcut in $shortcuts) { Write-Stage 'diagnostic' ("shortcut $($shortcut.FullName)") | Out-Null }
-  if ($shortcuts.Count -eq 0) { return }
-
-  $diagnosticScript = Join-Path $runRoot 'shortcut-diagnostic.ps1'
-  $diagnosticLog = Join-Path $runRoot 'shortcut-diagnostic.log'
-  @'
-param([string]$Helper, [string]$Shortcut, [string]$Target, [string]$Icon, [string]$Log)
-$ErrorActionPreference = 'Continue'
-& $Helper --shortcut $Shortcut --target $Target --icon $Icon > $Log 2>&1
-Add-Content -LiteralPath $Log -Value ("helper exit code: " + $LASTEXITCODE)
-'@ | Set-Content -LiteralPath $diagnosticScript -Encoding utf8
+  $shell = New-Object -ComObject WScript.Shell
+  $shortcut = $null
   try {
-    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Helper "{1}" -Shortcut "{2}" -Target "{3}" -Icon "{4}" -Log "{5}"' -f $diagnosticScript, $helper, $shortcuts[0].FullName, $appPath, $icon, $diagnosticLog
-    $process = Start-PublicInstaller -path (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') -arguments $arguments
-    $deadline = [DateTime]::UtcNow.AddSeconds(60)
-    while ((Get-Process -Id $process.Id -ErrorAction SilentlyContinue) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
-    if (Get-Process -Id $process.Id -ErrorAction SilentlyContinue) { Stop-ProcessTree $process.Id }
-    if (Test-Path -LiteralPath $diagnosticLog) {
-      Get-Content -LiteralPath $diagnosticLog | ForEach-Object { Write-Stage 'shortcut-diagnostic' $_ | Out-Null }
-    } else {
-      Write-Stage 'diagnostic-failure' 'The shortcut helper diagnostic did not create its log.' | Out-Null
+    foreach ($linkPath in @(Get-HelselfLinks)) {
+      $link = $shell.CreateShortcut($linkPath.FullName)
+      Write-Stage 'diagnostic' ("shortcut $($linkPath.FullName) target=$($link.TargetPath)") | Out-Null
+      if (-not [string]::IsNullOrWhiteSpace($link.TargetPath) -and [IO.Path]::GetFullPath($link.TargetPath).Equals($appPath, [StringComparison]::OrdinalIgnoreCase)) {
+        $shortcut = $linkPath
+        break
+      }
     }
+  } finally {
+    [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+  }
+  if ($null -eq $shortcut) {
+    Write-Stage 'diagnostic' 'the installed program did not create a shortcut for its isolation path' | Out-Null
+    return
+  }
+
+  try {
+    $details = @(& $helper --inspect $shortcut.FullName 2>&1)
+    $inspectExitCode = $LASTEXITCODE
+    foreach ($line in $details) { Write-Stage 'shortcut-diagnostic' "inspect: $line" | Out-Null }
+    Write-Stage 'shortcut-diagnostic' "inspect exit code: $inspectExitCode" | Out-Null
+
+    $output = @(& $helper --shortcut $shortcut.FullName --target $appPath --icon $icon 2>&1)
+    $helperExitCode = $LASTEXITCODE
+    foreach ($line in $output) { Write-Stage 'shortcut-diagnostic' "update: $line" | Out-Null }
+    Write-Stage 'shortcut-diagnostic' "update exit code: $helperExitCode" | Out-Null
   } catch {
     Write-Stage 'diagnostic-failure' $_.Exception.Message | Out-Null
   }
@@ -541,7 +551,7 @@ function Start-PublicInstaller([string]$path, [string]$arguments = '') {
 
   Write-Stage 'launch' 'starting the public online installer with a restricted token' | Out-Null
   try {
-    $processId = [HelselfRestrictedProcess]::Start($path, (Join-Path $profileRoot 'appdata'), $arguments)
+    $processId = [HelselfRestrictedProcess]::Start($path, $appDataRoot, $localAppDataRoot, $arguments)
   } catch {
     Write-Stage 'launch-failure' $_.Exception.Message | Out-Null
     throw
@@ -571,7 +581,9 @@ try {
   Write-Stage 'download' "downloaded public online installer to $download ($downloadedSize bytes)"
 
   New-Item -ItemType Directory -Path $appDataRoot -Force | Out-Null
+  New-Item -ItemType Directory -Path $localAppDataRoot -Force | Out-Null
   $env:APPDATA = $appDataRoot
+  $env:LOCALAPPDATA = $localAppDataRoot
   Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
   Remove-Item Env:NANPAD_TEST_DATA_DIR -ErrorAction SilentlyContinue
   $bootstrapper = Start-PublicInstaller $download
@@ -662,6 +674,7 @@ finally {
   if ($null -ne $previousTestData) { $env:NANPAD_TEST_DATA_DIR = $previousTestData }
   else { Remove-Item Env:NANPAD_TEST_DATA_DIR -ErrorAction SilentlyContinue }
   if ($null -ne $previousAppData) { $env:APPDATA = $previousAppData }
+  if ($null -ne $previousLocalAppData) { $env:LOCALAPPDATA = $previousLocalAppData }
   if ($null -ne $previousGitHubToken) { $env:GITHUB_TOKEN = $previousGitHubToken }
   else { Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue }
   Remove-IsolatedRegistrations (Join-Path $installRoot 'Helself.exe')
