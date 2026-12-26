@@ -20,13 +20,22 @@ using Microsoft.Win32.SafeHandles;
 
 public sealed class HelselfRestrictedProcess : IDisposable
 {
+    private const int TokenElevationType = 18;
+    private const int TokenLinkedToken = 19;
+    private const int TokenElevationTypeFull = 2;
+    private const uint LaunchTokenAccess = 0x000B;
+    private const uint DisableMaxPrivilege = 0x0001;
+    private const uint CreateUnicodeEnvironment = 0x00000400;
+    private const uint CreateNoWindow = 0x08000000;
     private readonly SafeWaitHandle handle;
     public int Id { get; private set; }
+    public bool UsedLinkedToken { get; private set; }
 
-    private HelselfRestrictedProcess(IntPtr process, int id)
+    private HelselfRestrictedProcess(IntPtr process, int id, bool usedLinkedToken)
     {
         handle = new SafeWaitHandle(process, true);
         Id = id;
+        UsedLinkedToken = usedLinkedToken;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -95,6 +104,9 @@ public sealed class HelselfRestrictedProcess : IDisposable
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool CreateRestrictedToken(IntPtr token, uint flags, uint disabledCount, IntPtr disabled, uint deletedPrivilegeCount, IntPtr deletedPrivileges, uint restrictedCount, IntPtr restrictedSids, out IntPtr restrictedToken);
 
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr token, int informationClass, IntPtr information, int informationLength, out int returnLength);
+
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateProcessWithTokenW(IntPtr token, uint logonFlags, string application, StringBuilder commandLine, uint creationFlags, IntPtr environment, string currentDirectory, ref StartupInfo startup, out ProcessInformation process);
 
@@ -104,10 +116,35 @@ public sealed class HelselfRestrictedProcess : IDisposable
     [DllImport("userenv.dll", SetLastError = true)]
     private static extern bool DestroyEnvironmentBlock(IntPtr environment);
 
+    private static IntPtr OpenLimitedToken(IntPtr token)
+    {
+        IntPtr value = Marshal.AllocHGlobal(IntPtr.Size);
+        try
+        {
+            int returned;
+            if (!GetTokenInformation(token, TokenElevationType, value, sizeof(int), out returned))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot read the runner token elevation type.");
+            if (Marshal.ReadInt32(value) != TokenElevationTypeFull) return IntPtr.Zero;
+            if (!GetTokenInformation(token, TokenLinkedToken, value, IntPtr.Size, out returned))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot open the runner's linked standard-user token.");
+            IntPtr linkedToken = Marshal.ReadIntPtr(value);
+            try
+            {
+                IntPtr primaryToken;
+                if (!DuplicateTokenEx(linkedToken, LaunchTokenAccess, IntPtr.Zero, 2, 1, out primaryToken))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot obtain a primary token for the standard-user process.");
+                return primaryToken;
+            }
+            finally { CloseHandle(linkedToken); }
+        }
+        finally { Marshal.FreeHGlobal(value); }
+    }
+
     public static HelselfRestrictedProcess Start(string path, string appData, string localAppData, string temp, string arguments, string diagnosticsPath)
     {
         IntPtr currentToken = IntPtr.Zero;
         IntPtr restrictedToken = IntPtr.Zero;
+        IntPtr linkedToken = IntPtr.Zero;
         IntPtr administratorSid = IntPtr.Zero;
         IntPtr disabledGroup = IntPtr.Zero;
         IntPtr userEnvironment = IntPtr.Zero;
@@ -123,12 +160,19 @@ public sealed class HelselfRestrictedProcess : IDisposable
             Marshal.Copy(sid, 0, administratorSid, sid.Length);
             disabledGroup = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SidAndAttributes)));
             Marshal.StructureToPtr(new SidAndAttributes { Sid = administratorSid, Attributes = 0 }, disabledGroup, false);
-            if (!CreateRestrictedToken(currentToken, 1, 1, disabledGroup, 0, IntPtr.Zero, 0, IntPtr.Zero, out restrictedToken)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            linkedToken = OpenLimitedToken(currentToken);
+            IntPtr launchToken = linkedToken;
+            if (launchToken == IntPtr.Zero)
+            {
+                if (!CreateRestrictedToken(currentToken, DisableMaxPrivilege, 1, disabledGroup, 0, IntPtr.Zero, 0, IntPtr.Zero, out restrictedToken))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot remove administrator access from the runner token.");
+                launchToken = restrictedToken;
+            }
 
             StartupInfo startup = new StartupInfo();
             startup.Size = Marshal.SizeOf(typeof(StartupInfo));
             startup.Desktop = @"winsta0\default";
-            if (!CreateEnvironmentBlock(out userEnvironment, restrictedToken, false)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            if (!CreateEnvironmentBlock(out userEnvironment, launchToken, false)) throw new Win32Exception(Marshal.GetLastWin32Error());
             var entries = new List<string>();
             IntPtr cursor = userEnvironment;
             while (true)
@@ -155,8 +199,10 @@ public sealed class HelselfRestrictedProcess : IDisposable
             block.Append('\0');
             environment = Marshal.StringToHGlobalUni(block.ToString());
             var commandLine = new StringBuilder("\"" + path + "\"" + (String.IsNullOrWhiteSpace(arguments) ? "" : " " + arguments));
-            if (!CreateProcessWithTokenW(restrictedToken, 1, path, commandLine, 0x400, environment, System.IO.Path.GetDirectoryName(path), ref startup, out process)) throw new Win32Exception(Marshal.GetLastWin32Error());
-            var launched = new HelselfRestrictedProcess(process.Process, process.ProcessId);
+            // The GUI bootstrapper still opens its window. The console helper needs no console attachment.
+            if (!CreateProcessWithTokenW(launchToken, 0, path, commandLine, CreateUnicodeEnvironment | CreateNoWindow, environment, System.IO.Path.GetDirectoryName(path), ref startup, out process))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot start the installer process as a standard user.");
+            var launched = new HelselfRestrictedProcess(process.Process, process.ProcessId, linkedToken != IntPtr.Zero);
             process.Process = IntPtr.Zero;
             return launched;
         }
@@ -164,6 +210,7 @@ public sealed class HelselfRestrictedProcess : IDisposable
         {
             if (process.Thread != IntPtr.Zero) CloseHandle(process.Thread);
             if (process.Process != IntPtr.Zero) CloseHandle(process.Process);
+            if (linkedToken != IntPtr.Zero) CloseHandle(linkedToken);
             if (environment != IntPtr.Zero) Marshal.FreeHGlobal(environment);
             if (userEnvironment != IntPtr.Zero) DestroyEnvironmentBlock(userEnvironment);
             if (disabledGroup != IntPtr.Zero) Marshal.FreeHGlobal(disabledGroup);
@@ -704,7 +751,8 @@ function Start-PublicInstaller([string]$path, [string]$arguments = '') {
     throw
   }
   try {
-    Write-Stage 'launch' 'created the public online installer with a restricted token' | Out-Null
+    $tokenSummary = if ($process.UsedLinkedToken) { 'the linked standard-user token' } else { 'an Administrators-disabled token' }
+    Write-Stage 'launch' "created the public online installer with $tokenSummary" | Out-Null
     return [pscustomobject]@{ Id = $process.Id }
   } finally {
     $process.Dispose()
@@ -743,11 +791,7 @@ function Invoke-RestrictedShortcutHelperSmoke {
   }
 
   $arguments = '--shortcut "{0}" --target "{1}" --icon "{2}"' -f $shortcut, $target, $icon
-  $tokenSummary = 'a token with the Administrators group disabled'
-  try {
-    $process = [HelselfRestrictedProcess]::Start($helper, $appDataRoot, $localAppDataRoot, $payloadRoot, $arguments, $diagnostics)
-  } catch [System.ComponentModel.Win32Exception] {
-    if ($_.Exception.NativeErrorCode -ne 1314 -or $requiresRestrictedToken) { throw }
+  if (-not $requiresRestrictedToken) {
     $previousDiagnosticsPath = $env:HELSELF_WINDOWS_SHELL_DIAGNOSTICS
     $env:HELSELF_WINDOWS_SHELL_DIAGNOSTICS = $diagnostics
     try {
@@ -757,7 +801,10 @@ function Invoke-RestrictedShortcutHelperSmoke {
       else { $env:HELSELF_WINDOWS_SHELL_DIAGNOSTICS = $previousDiagnosticsPath }
     }
     $tokenSummary = 'the current standard-user token'
-    Write-Stage 'shortcut-smoke' 'restricted-token creation is unavailable; running the helper as this standard-user session'
+    Write-Stage 'shortcut-smoke' 'the current Windows session is not running with an enabled Administrators group; testing the helper with the same token as the online installer'
+  } else {
+    $process = [HelselfRestrictedProcess]::Start($helper, $appDataRoot, $localAppDataRoot, $payloadRoot, $arguments, $diagnostics)
+    $tokenSummary = if ($process.UsedLinkedToken) { 'the runner linked non-elevated token' } else { 'a token with the Administrators group disabled' }
   }
   Write-Stage 'shortcut-smoke' "launched shortcut helper $($process.Id) with $tokenSummary"
   $helperTimeoutMs = 20000
