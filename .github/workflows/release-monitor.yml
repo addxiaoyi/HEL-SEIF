@@ -1,0 +1,32 @@
+name: 公开发布状态检查
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+  # 官网部署完成后，首页和 Release 才能按同一版本检查。
+  workflow_run:
+    workflows: ["产品主页"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-release-monitor
+  cancel-in-progress: false
+
+jobs:
+  public-release:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 检查最新正式版附件、更新元数据和产品页面
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release-monitor.mjs

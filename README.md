@@ -29,9 +29,9 @@
 
 [社区友链 · LINUX DO](https://linux.do/) · 真诚、友善、团结、专业。
 
-## 1.17.14 开发与验收（准备发布）
+## 1.17.14 已公开发布与验收
 
-2026-12-26：本补丁版包含 Windows NSIS 快捷方式 helper 的 `ExecWait` 修复和前端按需加载改动。源码提交已通过既有 Windows 重建包验收，下一步由正式发布流水线生成并验证 `v1.17.14` 公开附件。签名材料和真实外部服务配置仍待准备。
+2026-12-26：v1.17.14 已在 GitHub Releases 公开。正式流水线已完成 Windows x64 构建、安装、首次启动、覆盖升级、卸载清理和附件上传，产品主页已显示 1.17.14。本机 Windows x64 已从公开 Release 下载在线引导器和离线载荷，完成安装、首次启动和卸载；隔离目录、自启项、注册表登记、快捷方式与进程清理均通过复查。托管 runner 复验仍未通过，见验收记录。受信 Authenticode 证书、真实服务隔离配置和 Mac/Linux 设备仍待准备。
 
 - 同步读取本地资料失败时立即中止，避免把读取错误当成删除同步到其他设备。
 - 普通文档保存增加版本校验；冲突时保留本地草稿，可另存副本，避免覆盖另一端修改。
@@ -41,7 +41,7 @@
 - 本轮更新恢复验证用真实 NSIS 更新引擎、Windows ACL 和重启后的 Electron 进程覆盖损坏包重下、断线重试、权限恢复、安装器启动重试、已验证缓存恢复及拒绝降级，隔离更新载荷不会被执行。源码提交 `eb0e81e` 已通过 lint、类型检查、原生构建、更新恢复、真实打包、全新安装、首次启动、同版本覆盖、资料保留和卸载清理。[Windows 验收 #51892662937](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/51892662937)
 - 真实模型、邮箱和云端探针的准备要求与逐项验收方法见 [发布流程记录](docs/RELEASING.md#真实模型邮箱和云端探针联调)，实际联调仍待专用配置。
 
-2026-12-26 本地类型检查、lint、桌面构建和网页版构建均通过。v1.17.14 的正式附件、公开在线安装、首次启动及卸载结果将在发布后补充。当前安装验收证据和后续工作见 [1.17.14 说明](docs/releases/v1.17.14.md) 和 [本轮验收记录](docs/QA-2026-11-19.md)。下载以 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 实际公开的附件为准。
+2026-12-26 本地类型检查、lint、桌面构建和网页版构建均通过。10,000 篇文档的 60 分钟持续采样已完成，发现单次最长列表读取 10.28 秒，详见 [1.17.14 说明](docs/releases/v1.17.14.md)。本机公开在线安装器复验通过并完成卸载残留检查，更新的托管 runner 独立复验仍待执行。公开附件与详细验收状态见 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 与 [本轮验收记录](docs/QA-2026-11-19.md)。
 
 ### 1.17.3
 
@@ -176,7 +176,7 @@
 
 ## 安装与首次使用
 
-1.17.14 安装包将在 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 公开后提供。下面是正式附件的使用步骤，也可以按下方开发流程运行源码。
+1.17.14 安装包已在 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 公开。下面是正式附件的使用步骤，也可以按下方开发流程运行源码。
 
 1. 在 GitHub Releases 获取 Windows x64 安装包 `Helself-1.17.14-setup.exe`，或免安装便携版 `Helself-1.17.14-portable-x64.zip`；没有对应附件时不要使用自行拼接的下载地址。
 2. 运行安装程序前，核对同一 Release 中的 `SHA256SUMS.txt` 和 `WINDOWS-SIGNATURES.json`，然后选择安装位置。

@@ -6,7 +6,7 @@ on:
       tag:
         description: 要验收的公开正式版标签
         required: true
-        default: v1.17.13
+        default: v1.17.14
         type: string
 
 permissions:
@@ -21,9 +21,10 @@ jobs:
       - name: 从 GitHub Release 下载并验收公开在线安装器
         shell: pwsh
         env:
+          HELSELF_PUBLIC_QA_TAG: ${{ inputs.tag }}
           HELSELF_PUBLIC_QA_LOG: ${{ runner.temp }}/helself-public-online-qa.log
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./scripts/windows-public-installer-qa.ps1 -Tag '${{ inputs.tag }}'
+        run: ./scripts/windows-public-installer-qa.ps1 -Tag $env:HELSELF_PUBLIC_QA_TAG
       - name: 保存公开安装器验收日志
         if: always()
         uses: actions/upload-artifact@v4
