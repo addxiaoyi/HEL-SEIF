@@ -35,19 +35,13 @@
 !macroend
 
 !macro helselfSetShortcutIdentity SHORTCUT
-  Push $R0
-  Push $R1
-  nsExec::ExecToStack '"$INSTDIR\resources\windows-shell\Helself.WindowsShell.exe" --shortcut "${SHORTCUT}" --target "$appExe" --icon "$INSTDIR\resources\helself.ico"'
-  Pop $R0
-  Pop $R1
+  ExecWait '"$INSTDIR\resources\windows-shell\Helself.WindowsShell.exe" --shortcut "${SHORTCUT}" --target "$appExe" --icon "$INSTDIR\resources\helself.ico"' $R0
   ${If} $R0 != "0"
-    DetailPrint "Helself shortcut identity failed: $R0 $R1"
-    MessageBox MB_OK|MB_ICONSTOP "Helself could not configure its Windows shortcut: $R0 $R1" /SD IDOK
+    DetailPrint "Helself shortcut identity failed with exit code $R0"
+    MessageBox MB_OK|MB_ICONSTOP "Helself could not configure its Windows shortcut. Exit code: $R0" /SD IDOK
     SetErrorLevel 1
     Quit
   ${EndIf}
-  Pop $R1
-  Pop $R0
 !macroend
 
 !macro customInstall
