@@ -634,8 +634,6 @@ try {
   $deadline = [DateTime]::UtcNow.AddSeconds(45)
   while ((Test-Path -LiteralPath $appPath) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
   if (Test-Path -LiteralPath $appPath) { throw 'Uninstall left Helself.exe in the isolated install directory.' }
-  Remove-IsolatedRegistrations $appPath
-  Remove-IsolatedShortcuts $appPath
   if (@(Get-RegistryInstallations).Count -gt 0) { throw 'Uninstall left a Helself or Nanpad uninstall entry.' }
   if (@(Get-HelselfLinks).Count -gt 0) { throw 'Uninstall left a Helself shortcut.' }
   $runKey = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
@@ -643,7 +641,7 @@ try {
   if (Test-Path -LiteralPath 'HKCU:\Software\Classes\nanpad') { throw 'Uninstall left the nanpad protocol registration.' }
   if (Test-Path -LiteralPath 'HKCU:\Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}') { throw 'Uninstall left the Helself notification registration.' }
   if ($null -ne (Wait-ProcessPath $appPath 2)) { throw 'Uninstall left a Helself process running.' }
-  Write-Stage 'uninstall' 'removed installed files, shortcuts, uninstall registration and startup entry'
+  Write-Stage 'uninstall' 'uninstaller removed application files, shortcuts, uninstall and startup entries, protocol and notification registrations'
   Write-Stage 'result' 'PASS public online download, install, first launch and uninstall'
 } catch {
   $primaryFailure = $_.Exception
