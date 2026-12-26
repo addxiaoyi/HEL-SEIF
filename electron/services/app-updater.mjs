@@ -9,7 +9,14 @@ const MANUAL_UPDATE = "便携版请在发布页下载新的便携压缩包，解
 export async function verifyInstaller(file, expected) {
   if (!file || !expected || !/^[A-Za-z0-9+/]{86}==$/.test(expected.sha512 ?? ""))
     throw new Error("更新包缺少有效校验信息，请重新下载。");
-  const stat = await lstat(file);
+  let stat;
+  try {
+    stat = await lstat(file);
+  } catch (error) {
+    if (error?.code === "ENOENT" || error?.code === "EACCES")
+      throw new Error("更新包大小不符，请重新下载。", { cause: error });
+    throw error;
+  }
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== expected.size)
     throw new Error("更新包大小不符，请重新下载。");
   const hash = createHash("sha512");
