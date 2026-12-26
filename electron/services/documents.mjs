@@ -142,6 +142,7 @@ export function documentSummary(doc) {
 }
 
 const METADATA_LIMIT = 6000;
+const METADATA_SCAN_BATCH_SIZE = 32;
 const metadataFingerprint = (info) =>
   [info.mtimeNs, info.size, info.dev, info.ino, info.ctimeNs].join(":");
 
@@ -186,6 +187,45 @@ export class DocumentsStore {
     if (!/^doc-[a-zA-Z0-9-]{1,80}$/.test(id)) throw new Error("文档标识无效");
     return join(this.#directory, id + ".json");
   }
+  async #readMetadata(name) {
+    const id = name.slice(0, -5);
+    const path = this.#path(id);
+    let metadata;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const before = await lstat(path, { bigint: true });
+        // 只扫描普通文档文件，避免跟随文档目录中的符号链接读取其他存储。
+        if (!before.isFile()) {
+          this.#metadata.delete(id);
+          break;
+        }
+        const fingerprint = metadataFingerprint(before);
+        const cached = this.#metadata.get(id);
+        if (cached?.fingerprint === fingerprint) {
+          metadata = cached.value;
+          break;
+        }
+        this.#metadata.delete(id);
+        if (before.size > 64n * 1024n * 1024n) throw new Error("文档文件过大");
+        const raw = await this.#readMetadataFile(path, "utf8");
+        if (raw.length > 16 * 1024 * 1024 + 4096) throw new Error("文档文件过大");
+        const value = documentMetadata(JSON.parse(raw), id);
+        const after = await lstat(path, { bigint: true });
+        if (after.isFile() && metadataFingerprint(after) === fingerprint) {
+          this.#metadata.set(id, { fingerprint, value });
+          metadata = value;
+          break;
+        }
+        if (attempt === 1) throw new Error("文档正在被外部程序持续修改");
+      }
+      return metadata ? structuredClone(metadata) : null;
+    } catch (error) {
+      this.#metadata.delete(id);
+      // 文件在枚举后被外部删除时跳过；其他错误不能伪装成完整空目录。
+      if (error.code === "ENOENT") return null;
+      throw new Error("无法读取工作区文档元信息，请检查本机文档文件。");
+    }
+  }
   async list() {
     await this.#queue;
     let names;
@@ -217,44 +257,14 @@ export class DocumentsStore {
       const selectedIds = new Set(selected.map((name) => name.slice(0, -5)));
       for (const id of this.#metadata.keys()) if (!selectedIds.has(id)) this.#metadata.delete(id);
       const documents = [];
-      for (const name of selected) {
-        const id = name.slice(0, -5);
-        const path = this.#path(id);
-        let metadata;
-        try {
-          for (let attempt = 0; attempt < 2; attempt++) {
-            const before = await lstat(path, { bigint: true });
-            // 只扫描普通文档文件，避免跟随文档目录中的符号链接读取其他存储。
-            if (!before.isFile()) {
-              this.#metadata.delete(id);
-              break;
-            }
-            const fingerprint = metadataFingerprint(before);
-            const cached = this.#metadata.get(id);
-            if (cached?.fingerprint === fingerprint) {
-              metadata = cached.value;
-              break;
-            }
-            this.#metadata.delete(id);
-            if (before.size > 64n * 1024n * 1024n) throw new Error("文档文件过大");
-            const raw = await this.#readMetadataFile(path, "utf8");
-            if (raw.length > 16 * 1024 * 1024 + 4096) throw new Error("文档文件过大");
-            const value = documentMetadata(JSON.parse(raw), id);
-            const after = await lstat(path, { bigint: true });
-            if (after.isFile() && metadataFingerprint(after) === fingerprint) {
-              this.#metadata.set(id, { fingerprint, value });
-              metadata = value;
-              break;
-            }
-            if (attempt === 1) throw new Error("文档正在被外部程序持续修改");
-          }
-          if (metadata) documents.push(structuredClone(metadata));
-        } catch (error) {
-          this.#metadata.delete(id);
-          // 文件在枚举后被外部删除时跳过；其他错误不能伪装成完整空目录。
-          if (error.code !== "ENOENT")
-            throw new Error("无法读取工作区文档元信息，请检查本机文档文件。");
-        }
+      for (let first = 0; first < selected.length; first += METADATA_SCAN_BATCH_SIZE) {
+        const batch = selected.slice(first, first + METADATA_SCAN_BATCH_SIZE);
+        const results = await Promise.allSettled(batch.map((name) => this.#readMetadata(name)));
+        const failed = results.find((result) => result.status === "rejected");
+        if (failed?.status === "rejected") throw failed.reason;
+        documents.push(
+          ...results.flatMap((result) => (result.status === "fulfilled" && result.value ? [result.value] : [])),
+        );
       }
       return {
         documents: documents.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),

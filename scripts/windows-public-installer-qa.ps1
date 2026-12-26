@@ -272,6 +272,55 @@ function Write-InstallationDiagnostic {
   }
 }
 
+function Write-InstallerState {
+  if ($null -eq $bootstrapper) { return }
+
+  try {
+    $processes = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+    $processIds = [System.Collections.Generic.HashSet[uint32]]::new()
+    [void]$processIds.Add([uint32]$bootstrapper.Id)
+    Write-Stage 'installer-diagnostic' "bootstrapper pid: $($bootstrapper.Id)" | Out-Null
+
+    do {
+      $discovered = $false
+      foreach ($process in $processes) {
+        if (-not $processIds.Contains([uint32]$process.ParentProcessId)) { continue }
+        if (-not $processIds.Add([uint32]$process.ProcessId)) { continue }
+
+        $discovered = $true
+        $child = Get-Process -Id ([int]$process.ProcessId) -ErrorAction SilentlyContinue
+        $runtime = 'exited'
+        $threads = 0
+        $workingSet = 0
+        if ($child) {
+          try { $runtime = [Math]::Round($child.TotalProcessorTime.TotalSeconds, 2) } catch { $runtime = 'unavailable' }
+          try { $threads = $child.Threads.Count } catch { $threads = 0 }
+          try { $workingSet = [Math]::Round($child.WorkingSet64 / 1MB, 2) } catch { $workingSet = 0 }
+        }
+        $detail = "pid=$($process.ProcessId); parent=$($process.ParentProcessId); image=$($process.Name); cpu_seconds=$runtime; threads=$threads; working_set_mib=$workingSet"
+        if ($process.ExecutablePath) { $detail += "; path=$($process.ExecutablePath)" }
+        Write-Stage 'installer-diagnostic' $detail | Out-Null
+      }
+    } while ($discovered)
+  } catch {
+    Write-Stage 'diagnostic-failure' ("could not capture the installer process tree: " + $_.Exception.Message) | Out-Null
+  }
+
+  try {
+    if (Test-Path -LiteralPath $installRoot -PathType Container) {
+      $installedFiles = @(Get-ChildItem -LiteralPath $installRoot -File -Force -Recurse -ErrorAction Stop)
+      $installedBytes = [long](($installedFiles | Measure-Object -Property Length -Sum).Sum)
+      $mostRecentWrite = $installedFiles | Sort-Object -Property LastWriteTimeUtc -Descending | Select-Object -First 1
+      $latestWrite = if ($mostRecentWrite) { $mostRecentWrite.LastWriteTimeUtc.ToString('o') } else { 'none' }
+      Write-Stage 'installer-diagnostic' "isolated install files=$($installedFiles.Count); bytes=$installedBytes; latest_write_utc=$latestWrite" | Out-Null
+    } else {
+      Write-Stage 'installer-diagnostic' 'the isolated installation directory has not been created' | Out-Null
+    }
+  } catch {
+    Write-Stage 'diagnostic-failure' ("could not inspect isolated installation progress: " + $_.Exception.Message) | Out-Null
+  }
+}
+
 function Get-RegistryInstallations {
   $roots = @(
     'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
@@ -442,6 +491,7 @@ function Wait-InstallerCompletion([string]$installationDirectory, [int]$seconds 
   $appPath = Join-Path $installationDirectory 'Helself.exe'
   $uninstallerPath = Join-Path $installationDirectory 'Uninstall Helself.exe'
   $lastProgressAt = [DateTime]::UtcNow
+  $lastInstallerStateAt = $lastProgressAt
   $progress = 'waiting for the installer window'
   do {
     if ($null -eq (Get-Process -Id $bootstrapper.Id -ErrorAction SilentlyContinue)) {
@@ -485,8 +535,13 @@ function Wait-InstallerCompletion([string]$installationDirectory, [int]$seconds 
       Write-Stage 'install-progress' $progress
       $lastProgressAt = [DateTime]::UtcNow
     }
+    if (([DateTime]::UtcNow - $lastInstallerStateAt).TotalMinutes -ge 5) {
+      Write-InstallerState
+      $lastInstallerStateAt = [DateTime]::UtcNow
+    }
     Start-Sleep -Milliseconds 500
   } while ([DateTime]::UtcNow -lt $deadline)
+  Write-InstallerState
   throw 'The public online installer did not report a completed installation.'
 }
 
