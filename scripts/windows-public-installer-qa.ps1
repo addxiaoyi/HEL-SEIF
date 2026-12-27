@@ -2,7 +2,10 @@ param(
   [Parameter(Mandatory = $true)]
   [ValidatePattern('^v\d+\.\d+\.\d+$')]
   [string]$Tag,
-  [switch]$HelperOnly
+  [switch]$HelperOnly,
+  [string]$AssetUrl,
+  [long]$ExpectedSize,
+  [string]$LogPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,6 +26,7 @@ public sealed class HelselfRestrictedProcess : IDisposable
     private const int TokenElevationType = 18;
     private const int TokenLinkedToken = 19;
     private const int TokenElevationTypeFull = 2;
+    private const int TokenElevationTypeLimited = 3;
     private const uint LaunchTokenAccess = 0x000B;
     private const uint DisableMaxPrivilege = 0x0001;
     private const uint CreateUnicodeEnvironment = 0x00000400;
@@ -30,12 +34,14 @@ public sealed class HelselfRestrictedProcess : IDisposable
     private readonly SafeWaitHandle handle;
     public int Id { get; private set; }
     public bool UsedLinkedToken { get; private set; }
+    public bool UsedFilteredToken { get; private set; }
 
-    private HelselfRestrictedProcess(IntPtr process, int id, bool usedLinkedToken)
+    private HelselfRestrictedProcess(IntPtr process, int id, bool usedLinkedToken, bool usedFilteredToken)
     {
         handle = new SafeWaitHandle(process, true);
         Id = id;
         UsedLinkedToken = usedLinkedToken;
+        UsedFilteredToken = usedFilteredToken;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -116,25 +122,35 @@ public sealed class HelselfRestrictedProcess : IDisposable
     [DllImport("userenv.dll", SetLastError = true)]
     private static extern bool DestroyEnvironmentBlock(IntPtr environment);
 
-    private static IntPtr OpenLimitedToken(IntPtr token)
+    private static IntPtr DuplicatePrimaryToken(IntPtr token)
     {
+        IntPtr primaryToken;
+        if (!DuplicateTokenEx(token, LaunchTokenAccess, IntPtr.Zero, 2, 1, out primaryToken))
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot duplicate the standard-user process token.");
+        return primaryToken;
+    }
+
+    private static IntPtr OpenLimitedToken(IntPtr token, out bool usedFilteredToken)
+    {
+        usedFilteredToken = false;
         IntPtr value = Marshal.AllocHGlobal(IntPtr.Size);
         try
         {
             int returned;
             if (!GetTokenInformation(token, TokenElevationType, value, sizeof(int), out returned))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot read the runner token elevation type.");
-            if (Marshal.ReadInt32(value) != TokenElevationTypeFull) return IntPtr.Zero;
+            int elevation = Marshal.ReadInt32(value);
+            if (elevation == TokenElevationTypeLimited)
+            {
+                // GitHub's UAC-filtered runner token is already the normal user token.
+                usedFilteredToken = true;
+                return DuplicatePrimaryToken(token);
+            }
+            if (elevation != TokenElevationTypeFull) return IntPtr.Zero;
             if (!GetTokenInformation(token, TokenLinkedToken, value, IntPtr.Size, out returned))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot open the runner's linked standard-user token.");
             IntPtr linkedToken = Marshal.ReadIntPtr(value);
-            try
-            {
-                IntPtr primaryToken;
-                if (!DuplicateTokenEx(linkedToken, LaunchTokenAccess, IntPtr.Zero, 2, 1, out primaryToken))
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot obtain a primary token for the standard-user process.");
-                return primaryToken;
-            }
+            try { return DuplicatePrimaryToken(linkedToken); }
             finally { CloseHandle(linkedToken); }
         }
         finally { Marshal.FreeHGlobal(value); }
@@ -145,6 +161,7 @@ public sealed class HelselfRestrictedProcess : IDisposable
         IntPtr currentToken = IntPtr.Zero;
         IntPtr restrictedToken = IntPtr.Zero;
         IntPtr linkedToken = IntPtr.Zero;
+        bool usedFilteredToken = false;
         IntPtr administratorSid = IntPtr.Zero;
         IntPtr disabledGroup = IntPtr.Zero;
         IntPtr userEnvironment = IntPtr.Zero;
@@ -160,7 +177,7 @@ public sealed class HelselfRestrictedProcess : IDisposable
             Marshal.Copy(sid, 0, administratorSid, sid.Length);
             disabledGroup = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SidAndAttributes)));
             Marshal.StructureToPtr(new SidAndAttributes { Sid = administratorSid, Attributes = 0 }, disabledGroup, false);
-            linkedToken = OpenLimitedToken(currentToken);
+            linkedToken = OpenLimitedToken(currentToken, out usedFilteredToken);
             IntPtr launchToken = linkedToken;
             if (launchToken == IntPtr.Zero)
             {
@@ -202,7 +219,7 @@ public sealed class HelselfRestrictedProcess : IDisposable
             // The GUI bootstrapper still opens its window. The console helper needs no console attachment.
             if (!CreateProcessWithTokenW(launchToken, 0, path, commandLine, CreateUnicodeEnvironment | CreateNoWindow, environment, System.IO.Path.GetDirectoryName(path), ref startup, out process))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot start the installer process as a standard user.");
-            var launched = new HelselfRestrictedProcess(process.Process, process.ProcessId, linkedToken != IntPtr.Zero);
+            var launched = new HelselfRestrictedProcess(process.Process, process.ProcessId, linkedToken != IntPtr.Zero, usedFilteredToken);
             process.Process = IntPtr.Zero;
             return launched;
         }
@@ -282,7 +299,7 @@ $profileRoot = Join-Path $runRoot 'profile'
 $appDataRoot = Join-Path $profileRoot 'appdata'
 $localAppDataRoot = Join-Path $profileRoot 'localappdata'
 $payloadRoot = Join-Path $runRoot 'temp'
-$logPath = if ($env:HELSELF_PUBLIC_QA_LOG) { $env:HELSELF_PUBLIC_QA_LOG } else { Join-Path $temporaryRoot 'helself-public-online-qa.log' }
+$logPath = if ($LogPath) { $LogPath } elseif ($env:HELSELF_PUBLIC_QA_LOG) { $env:HELSELF_PUBLIC_QA_LOG } else { Join-Path $temporaryRoot 'helself-public-online-qa.log' }
 $log = [System.Collections.Generic.List[string]]::new()
 $previousAppData = $env:APPDATA
 $previousLocalAppData = $env:LOCALAPPDATA
@@ -308,6 +325,10 @@ function Save-Log {
 }
 
 function Get-ReleaseAsset([string]$name) {
+  if ($AssetUrl) {
+    if ($ExpectedSize -lt 1) { throw 'ExpectedSize is required when AssetUrl is supplied.' }
+    return [pscustomobject]@{ name = $name; browser_download_url = $AssetUrl; size = $ExpectedSize }
+  }
   $headers = @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'Helself-public-installer-qa' }
   if ($previousGitHubToken) { $headers.Authorization = 'Bearer ' + $previousGitHubToken }
   $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases/tags/$Tag" -Headers $headers
@@ -752,6 +773,7 @@ function Start-PublicInstaller([string]$path, [string]$arguments = '') {
   }
   try {
     $tokenSummary = if ($process.UsedLinkedToken) { 'the linked standard-user token' } else { 'an Administrators-disabled token' }
+    if ($process.UsedFilteredToken) { $tokenSummary = 'the existing filtered standard-user token' }
     Write-Stage 'launch' "created the public online installer with $tokenSummary" | Out-Null
     return [pscustomobject]@{ Id = $process.Id }
   } finally {
@@ -805,6 +827,7 @@ function Invoke-RestrictedShortcutHelperSmoke {
   } else {
     $process = [HelselfRestrictedProcess]::Start($helper, $appDataRoot, $localAppDataRoot, $payloadRoot, $arguments, $diagnostics)
     $tokenSummary = if ($process.UsedLinkedToken) { 'the runner linked non-elevated token' } else { 'a token with the Administrators group disabled' }
+    if ($process.UsedFilteredToken) { $tokenSummary = 'the runner existing filtered standard-user token' }
   }
   Write-Stage 'shortcut-smoke' "launched shortcut helper $($process.Id) with $tokenSummary"
   $helperTimeoutMs = 20000

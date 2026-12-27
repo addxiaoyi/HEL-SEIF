@@ -18,28 +18,62 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: 验证限制用户令牌下的快捷方式辅助程序
+      - name: 使用一次性标准用户验收公开在线安装器
         shell: pwsh
         env:
           HELSELF_PUBLIC_QA_TAG: ${{ inputs.tag }}
-          HELSELF_PUBLIC_QA_LOG: ${{ runner.temp }}/helself-public-shortcut-qa.log
-        run: |
-          node scripts/build-windows-shell.mjs
-          ./scripts/windows-public-installer-qa.ps1 -Tag $env:HELSELF_PUBLIC_QA_TAG -HelperOnly
-      - name: 从 GitHub Release 下载并验收公开在线安装器
-        shell: pwsh
-        env:
-          HELSELF_PUBLIC_QA_TAG: ${{ inputs.tag }}
-          HELSELF_PUBLIC_QA_LOG: ${{ runner.temp }}/helself-public-online-qa.log
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./scripts/windows-public-installer-qa.ps1 -Tag $env:HELSELF_PUBLIC_QA_TAG
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repository = 'addxiaoyi/HEL-SEIF'
+          $tag = $env:HELSELF_PUBLIC_QA_TAG
+          $headers = @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'Helself-public-installer-qa'; Authorization = 'Bearer ' + $env:GITHUB_TOKEN }
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases/tags/$tag" -Headers $headers
+          $version = $tag.TrimStart('v')
+          $assetName = "Helself-$version-online-setup.exe"
+          $asset = @($release.assets | Where-Object name -eq $assetName)
+          if ($asset.Count -ne 1) { throw "Expected one public asset named $assetName." }
+
+          $qaUser = 'helself-public-qa'
+          $qaPassword = ConvertTo-SecureString (([Guid]::NewGuid().ToString('N')) + 'Aa1!') -AsPlainText -Force
+          $qaRoot = Join-Path $env:RUNNER_TEMP 'helself-public-qa-evidence'
+          $previousRunnerTemp = $env:RUNNER_TEMP
+          try {
+            if (Get-LocalUser -Name $qaUser -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $qaUser -ErrorAction Stop }
+            New-LocalUser -Name $qaUser -Password $qaPassword -AccountNeverExpires -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
+            New-Item -ItemType Directory -Path $qaRoot -Force | Out-Null
+            $acl = Get-Acl -LiteralPath $qaRoot
+            $rule = New-Object System.Security.AccessControl.FileSystemAccessRule("$env:COMPUTERNAME\\$qaUser", 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+            $acl.AddAccessRule($rule)
+            Set-Acl -LiteralPath $qaRoot -AclObject $acl
+            $logPath = Join-Path $qaRoot 'helself-public-online-qa.log'
+            $script = (Resolve-Path -LiteralPath 'scripts/windows-public-installer-qa.ps1').Path
+            $pwsh = (Get-Command pwsh).Source
+            $credential = [pscredential]::new("$env:COMPUTERNAME\\$qaUser", $qaPassword)
+            $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-Tag', $tag, '-AssetUrl', $asset[0].browser_download_url, '-ExpectedSize', [string]$asset[0].size, '-LogPath', $logPath)
+            $env:RUNNER_TEMP = $qaRoot
+            $child = Start-Process -FilePath $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory (Get-Location).Path -ArgumentList $arguments -PassThru -Wait
+            if ($child.ExitCode -ne 0) { throw "Public installer QA failed under the standard user with exit code $($child.ExitCode)." }
+          } finally {
+            $env:RUNNER_TEMP = $previousRunnerTemp
+            Remove-LocalUser -Name $qaUser -ErrorAction SilentlyContinue
+            for ($attempt = 0; $attempt -lt 5; $attempt++) {
+              $profile = Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object LocalPath -eq (Join-Path $env:SystemDrive "Users\\$qaUser")
+              if (-not $profile) { break }
+              $profile | Remove-CimInstance -ErrorAction SilentlyContinue
+              Start-Sleep -Seconds 1
+            }
+          }
       - name: 保存公开安装器验收日志
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: windows-public-online-installer-${{ inputs.tag }}
           path: |
-            ${{ runner.temp }}/helself-public-shortcut-qa.log
-            ${{ runner.temp }}/helself-public-online-qa.log
+            ${{ runner.temp }}/helself-public-qa-evidence/helself-public-online-qa.log
           if-no-files-found: warn
           retention-days: 14
+      - name: 清理标准用户验收目录
+        if: always()
+        shell: pwsh
+        run: Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'helself-public-qa-evidence') -Recurse -Force -ErrorAction SilentlyContinue
