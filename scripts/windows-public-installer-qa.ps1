@@ -452,10 +452,12 @@ function Get-HelselfLinks {
     (Join-Path $env:USERPROFILE 'Desktop')
   )
   foreach ($root in $roots) {
-    if (Test-Path -LiteralPath $root) {
-      Get-ChildItem -LiteralPath $root -Filter '*Helself*.lnk' -File -Recurse -ErrorAction SilentlyContinue
-      Get-ChildItem -LiteralPath $root -Filter '*Nanpad*.lnk' -File -Recurse -ErrorAction SilentlyContinue
-    }
+    try {
+      if ($root -and (Test-Path -LiteralPath $root -ErrorAction Stop)) {
+        Get-ChildItem -LiteralPath $root -Filter '*Helself*.lnk' -File -Recurse -ErrorAction SilentlyContinue
+        Get-ChildItem -LiteralPath $root -Filter '*Nanpad*.lnk' -File -Recurse -ErrorAction SilentlyContinue
+      }
+    } catch [UnauthorizedAccessException] { continue }
   }
   $publicDesktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonDesktopDirectory)
   if ($publicDesktop -and (Test-Path -LiteralPath $publicDesktop)) {
