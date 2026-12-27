@@ -23,7 +23,7 @@ import { LocalUsageMonitor } from "./services/local-usage.mjs";
 import { DocumentsStore } from "./services/documents.mjs";
 import { WorkspaceActions } from "./services/workspace-actions.mjs";
 import electronUpdater from "electron-updater";
-import { DesktopUpdater } from "./services/app-updater.mjs";
+import { DesktopUpdater, orderNsisInstallArguments } from "./services/app-updater.mjs";
 import {
   app,
   BrowserWindow,
@@ -1322,15 +1322,30 @@ function registerIpc() {
   }));
 
   const updateEngine = electronUpdater.autoUpdater;
-  updateEngine.setFeedURL({
-    provider: "github",
-    owner: "addxiaoyi",
-    repo: "HEL-SEIF",
-    private: false,
-    releaseType: "release",
-  });
+  const testFeedUrl = process.env.HELSELF_WINDOWS_UPDATE_TEST_FEED;
+  const useLocalTestFeed =
+    process.env.GITHUB_ACTIONS === "true" &&
+    process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+    typeof testFeedUrl === "string" &&
+    /^http:\/\/127\.0\.0\.1:\d+\/?$/.test(testFeedUrl);
+  updateEngine.setFeedURL(
+    useLocalTestFeed
+      ? { provider: "generic", url: new URL(testFeedUrl).toString() }
+      : {
+          provider: "github",
+          owner: "addxiaoyi",
+          repo: "HEL-SEIF",
+          private: false,
+          releaseType: "release",
+        },
+  );
   if (process.platform === "win32" && app.isPackaged && !PORTABLE)
     updateEngine.installDirectory = dirname(process.execPath);
+  if (process.platform === "win32") {
+    const spawnInstaller = updateEngine.spawnLog.bind(updateEngine);
+    updateEngine.spawnLog = (executable, args, ...rest) =>
+      spawnInstaller(executable, orderNsisInstallArguments(args), ...rest);
+  }
   const updates = new DesktopUpdater({
     engine: updateEngine,
     current: APP_VERSION,

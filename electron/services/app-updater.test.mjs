@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { DesktopUpdater, verifyInstaller } from "./app-updater.mjs";
+import { DesktopUpdater, orderNsisInstallArguments, verifyInstaller } from "./app-updater.mjs";
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), "helself-updater-test-"));
@@ -35,6 +35,23 @@ async function fixture(t) {
   const updater = new DesktopUpdater({ engine, current: "1.4.0", supported: true });
   return { updater, engine, file, expected, installs: () => installs };
 }
+
+test("NSIS keeps /D as the final argument when electron-updater adds a package file", () => {
+  const args = [
+    "--updated",
+    "/S",
+    "--force-run",
+    String.raw`/D=C:\Users\test user\Programs\Helself`,
+    String.raw`--package-file=C:\Users\test user\AppData\Local\helself-updater\package.7z`,
+  ];
+  assert.deepEqual(orderNsisInstallArguments(args), [
+    "--updated",
+    "/S",
+    "--force-run",
+    String.raw`--package-file=C:\Users\test user\AppData\Local\helself-updater\package.7z`,
+    String.raw`/D=C:\Users\test user\Programs\Helself`,
+  ]);
+});
 test("检查不会自动下载，完整下载校验后才允许安装", async (t) => {
   const { updater, engine, installs } = await fixture(t);
   assert.equal(engine.autoDownload, false);
@@ -50,6 +67,44 @@ test("检查不会自动下载，完整下载校验后才允许安装", async (t
   assert.equal(prepared, true);
   await new Promise((done) => setTimeout(done, 350));
   assert.equal(installs(), 1);
+});
+
+test("the updater invokes the configured NSIS installer after checksum verification", async (t) => {
+  const { updater, engine } = await fixture(t);
+  const originalInstallDirectory = "C:\\Users\\test user\\Programs\\Helself";
+  engine.installDirectory = originalInstallDirectory;
+  let directorySeenByInstaller;
+  engine.quitAndInstall = () => {
+    directorySeenByInstaller = engine.installDirectory;
+  };
+  await updater.check();
+  await updater.download();
+  engine.installDirectory = originalInstallDirectory;
+  assert.equal((await updater.install()).state, "installing");
+  await new Promise((done) => setTimeout(done, 350));
+  assert.equal(directorySeenByInstaller, originalInstallDirectory);
+  assert.equal(engine.installDirectory, originalInstallDirectory);
+});
+test("NSIS installer spawn errors preserve an install retry and clear the engine guard", async (t) => {
+  const { updater, engine } = await fixture(t);
+  let launches = 0;
+  engine.quitAndInstallCalled = false;
+  engine.quitAndInstall = () => {
+    engine.quitAndInstallCalled = true;
+    launches++;
+    if (launches === 1) engine.emit("error", new Error("installer spawn failed"));
+  };
+  await updater.check();
+  await updater.download();
+  assert.equal((await updater.install()).state, "installing");
+  await new Promise((done) => setTimeout(done, 350));
+  assert.equal(updater.status().state, "error");
+  assert.match(updater.status().reason, /安装程序启动失败/);
+  assert.equal(updater.status().retry, "install");
+  assert.equal(engine.quitAndInstallCalled, false);
+  assert.equal((await updater.install()).state, "installing");
+  await new Promise((done) => setTimeout(done, 350));
+  assert.equal(launches, 2);
 });
 test("文件篡改、大小异常和无校验信息均拒绝执行", async (t) => {
   const { updater, file, expected, installs } = await fixture(t);

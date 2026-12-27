@@ -220,18 +220,32 @@ if (!process.versions.electron) {
       interruptedEngine.disableDifferentialDownload = true;
       interruptedEngine.logger = null;
       Object.defineProperty(interruptedEngine.app, "baseCachePath", { get: () => directory });
+      const existingInstallation = join(directory, "Helself with spaces");
+      await mkdir(existingInstallation);
+      interruptedEngine.installDirectory = existingInstallation;
       let installCalls = 0;
       let installerLaunchReady = false;
+      let launchedWith = null;
       const interruptedUpdater = new DesktopUpdater({
         engine: interruptedEngine,
         current: app.getVersion(),
         supported: true,
         prepare: async () => {},
       });
-      interruptedEngine.quitAndInstall = () => {
-        installCalls++;
-        if (!installerLaunchReady) throw new Error("Simulated installer launch failure");
+      interruptedEngine.quitAndInstall = (...args) => {
+        assert.deepEqual(args, [true, true]);
+        return interruptedEngine.install(...args);
       };
+      interruptedEngine.spawnLog = async (executable, args) => {
+        installCalls++;
+        launchedWith = { executable, args };
+        if (!installerLaunchReady) throw new Error("Simulated installer launch failure");
+        return true;
+      };
+      interruptedEngine.dispatchError = (error) => {
+        interruptedEngine.emit("error", error);
+      };
+      interruptedEngine.onQuit = () => {};
       await interruptedUpdater.check();
       interrupted = true;
       const interruptedBefore = requests;
@@ -268,14 +282,29 @@ if (!process.versions.electron) {
       assert.equal((await installPending).state, "installing");
       await new Promise((done) => setTimeout(done, 350));
       assert.equal(interruptedUpdater.status().state, "error");
+      assert.match(interruptedUpdater.status().reason, /安装程序启动失败/);
       assert.equal(interruptedUpdater.status().retry, "install");
+      assert.equal(launchedWith.executable, interruptedEngine.installerPath);
+      assert.deepEqual(launchedWith.args, [
+        "--updated",
+        "/S",
+        "--force-run",
+        `/D=${existingInstallation}`,
+      ]);
+      assert.equal(
+        launchedWith.args.at(-1),
+        `/D=${existingInstallation}`,
+        "NSIS receives its install directory as its final argument",
+      );
+      assert.equal(interruptedEngine.installDirectory, existingInstallation);
       assert.equal(installCalls, 1, "an installer launch failure preserves its verified payload for retry");
       installerLaunchReady = true;
+      assert.equal(interruptedEngine.quitAndInstallCalled, false);
       const launchRetry = interruptedUpdater.install();
       assert.equal(interruptedUpdater.install(), launchRetry, "overlapping install retries share one operation");
       assert.equal((await launchRetry).state, "installing");
       await new Promise((done) => setTimeout(done, 350));
-      assert.equal(installCalls, 2, "a denied write and failed installer launch can both be retried");
+      assert.equal(installCalls, 2, "the verified installer launches after a transient spawn failure");
       console.log(
         JSON.stringify({
           ok: true,
@@ -286,6 +315,7 @@ if (!process.versions.electron) {
           interruptedDownloadRetry: true,
           windowsFileWritePermissionRetry: true,
           installerStartupFailureRetry: true,
+          nsisArgumentsPreserveInstallDirectory: true,
           updaterProcessRestartRecovery: true,
           overlappingRequestsDeduplicated: true,
           downgradeBlocked: true,

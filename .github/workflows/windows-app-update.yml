@@ -1,0 +1,75 @@
+name: Windows app-update and isolated uninstall QA
+on:
+  workflow_dispatch:
+    inputs:
+      base_tag:
+        description: Public stable release used as the app-update source
+        required: false
+        type: string
+        default: v1.17.14
+      public_feed:
+        description: Wait for the published latest release matching the source version
+        required: false
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  windows-app-update:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npx playwright install chromium
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run windows-shell:build
+      - run: npm run desktop:dist -- --win --x64 --publish never
+      - name: Download a published stable base installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HELSELF_BASE_TAG: ${{ inputs.base_tag }}
+          HELSELF_EXPECT_PUBLIC_VERSION: ${{ inputs.public_feed }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $current = [version](Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($env:HELSELF_BASE_TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid stable base tag.' }
+          $baseVersion = [version]($env:HELSELF_BASE_TAG.TrimStart('v'))
+          if ($baseVersion -ge $current) { throw 'Base version must be lower than checked-out version.' }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:HELSELF_BASE_TAG" | ConvertFrom-Json
+          if ($release.draft -or $release.prerelease) { throw 'Base release must be public and stable.' }
+          $name = "Helself-$baseVersion-setup.exe"
+          $assets = @($release.assets | Where-Object name -eq $name)
+          if ($assets.Count -ne 1 -or $assets[0].state -ne 'uploaded' -or $assets[0].size -lt 1) { throw "Public installer $name is missing." }
+          gh release download $env:HELSELF_BASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $name --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'Base installer download failed.' }
+          $installer = Join-Path $env:RUNNER_TEMP $name
+          if ((Get-Item -LiteralPath $installer).Length -ne $assets[0].size) { throw 'Public installer size mismatch.' }
+          "HELSELF_UPDATE_BASE_VERSION=$baseVersion" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "HELSELF_UPDATE_BASE_INSTALLER=$installer" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          if ($env:HELSELF_EXPECT_PUBLIC_VERSION -eq 'true') {
+            $latest = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" | ConvertFrom-Json
+            if ($latest.tag_name -ne "v$current") { throw 'The latest public release must match the application source version.' }
+          }
+      - name: Run real application update, first launch and uninstall
+        shell: pwsh
+        run: |
+          $env:HELSELF_UPDATE_EVIDENCE = Join-Path $env:RUNNER_TEMP 'helself-windows-app-update.jsonl'
+          $env:HELSELF_UPDATE_PUBLIC_FEED = "${{ inputs.public_feed }}".ToLowerInvariant()
+          node scripts/windows-app-update-integration.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Windows app-update integration failed.' }
+      - name: Upload redacted acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-app-update-${{ inputs.base_tag }}
+          path: ${{ runner.temp }}/helself-windows-app-update.jsonl
+          if-no-files-found: ignore
+          retention-days: 14

@@ -5,6 +5,21 @@ import { lstat, rm } from "node:fs/promises";
 const PAGE = "https://github.com/addxiaoyi/HEL-SEIF/releases/latest";
 const MANUAL_UPDATE = "便携版请在发布页下载新的便携压缩包，解压覆盖程序文件，保留 data 文件夹。";
 
+/**
+ * electron-updater adds /D before --package-file. NSIS treats everything
+ * after /D= as the installation directory, so keep /D as the final argument.
+ */
+export function orderNsisInstallArguments(args) {
+  const directory = args.find((arg) => arg.toLowerCase().startsWith("/d="));
+  const packageFile = args.find((arg) => arg.startsWith("--package-file="));
+  if (!directory || !packageFile) return [...args];
+  return [
+    ...args.filter((arg) => arg !== directory && arg !== packageFile),
+    packageFile,
+    directory,
+  ];
+}
+
 /** 安装前再次核对已下载文件，拒绝被替换或截断的安装包。 */
 export async function verifyInstaller(file, expected) {
   if (!file || !expected || !/^[A-Za-z0-9+/]{86}==$/.test(expected.sha512 ?? ""))
@@ -56,7 +71,12 @@ export class DesktopUpdater {
       });
     });
     engine.on("error", () => {
-      this.fail("更新失败，请检查网络或安装权限后重试。");
+      if (this.state.state === "installing") engine.quitAndInstallCalled = false;
+      this.fail(
+        this.state.state === "installing"
+          ? "安装程序启动失败，已下载的更新包仍然可重试。"
+          : "更新失败，请检查网络或安装权限后重试。",
+      );
     });
   }
 
