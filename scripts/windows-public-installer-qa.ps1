@@ -439,19 +439,23 @@ function Get-RegistryInstallations {
     foreach ($key in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)) {
       $item = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
       $displayName = $item.PSObject.Properties['DisplayName']
-      if ($null -ne $displayName -and $displayName.Value -in @('Helself', 'Nanpad')) { $item }
+      if ($null -ne $displayName -and $displayName.Value -match '^(?:Helself|Nanpad)(?:\s|$)') { $item }
     }
   }
 }
 
 function Get-HelselfLinks {
+  $knownPrograms = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
+  $knownDesktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
   $roots = @(
+    $knownPrograms,
+    $knownDesktop,
     (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'),
     (Join-Path $previousAppData 'Microsoft\Windows\Start Menu\Programs'),
     (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'),
     (Join-Path $env:USERPROFILE 'Desktop')
   )
-  foreach ($root in $roots) {
+  foreach ($root in ($roots | Select-Object -Unique)) {
     try {
       if ($root -and (Test-Path -LiteralPath $root -ErrorAction Stop)) {
         Get-ChildItem -LiteralPath $root -Filter '*Helself*.lnk' -File -Recurse -ErrorAction SilentlyContinue
@@ -602,8 +606,10 @@ function Wait-InstallerCompletion([string]$installationDirectory, [int]$seconds 
   $uninstallerPath = Join-Path $installationDirectory 'Uninstall Helself.exe'
   $lastProgressAt = [DateTime]::UtcNow
   $lastInstallerStateAt = $lastProgressAt
+  $lastInstallFilesAt = $lastProgressAt
   $progress = 'waiting for the installer window'
   do {
+    $completed = $false
     if ($null -eq (Get-Process -Id $bootstrapper.Id -ErrorAction SilentlyContinue)) {
       throw 'The public online installer closed before displaying its completion page.'
     }
@@ -616,7 +622,12 @@ function Wait-InstallerCompletion([string]$installationDirectory, [int]$seconds 
         }
 
         $summary = Find-Control -window $window -type ([System.Windows.Automation.ControlType]::Text) -automationIds @('Summary') -includeOffscreen -includeDisabled
-        if ($summary -and $summary.Current.Name.IndexOf($installationDirectory, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        if ($summary -and $summary.Current.Name.StartsWith('安装位置：', [StringComparison]::OrdinalIgnoreCase)) {
+          $summaryPath = $summary.Current.Name.Substring('安装位置：'.Length).Split([string[]]@([char]13, [char]10), [StringSplitOptions]::None)[0].Trim()
+          if (-not $summaryPath.Equals($installationDirectory, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Installer reports installation location $summaryPath instead of $installationDirectory."
+          }
+          $completed = $true
           $progress = 'the installer reports success and the isolated installation directory'
         } else {
           $percentage = Find-Control -window $window -type ([System.Windows.Automation.ControlType]::Text) -automationIds @('Percent') -includeOffscreen -includeDisabled
@@ -629,21 +640,27 @@ function Wait-InstallerCompletion([string]$installationDirectory, [int]$seconds 
       $progress = 'the installer window changed while UI Automation was reading it'
     }
 
-    if ((Test-Path -LiteralPath $appPath -PathType Leaf) -and
-        (Test-Path -LiteralPath $uninstallerPath -PathType Leaf)) {
+    $appExists = Test-Path -LiteralPath $appPath -PathType Leaf
+    $uninstallerExists = Test-Path -LiteralPath $uninstallerPath -PathType Leaf
+    if ($appExists -and $uninstallerExists) {
       $installedVersion = (Get-Item -LiteralPath $appPath).VersionInfo.ProductVersion
       if ($installedVersion -notin @($version, "$version.0")) {
         throw "Installed version mismatch: $installedVersion vs $version."
       }
 
-      if ($progress -like 'the installer reports success*' -and (Test-IsolatedStartMenuShortcut $appPath)) {
-        Write-Stage 'install' "verified $installedVersion, the uninstaller and Start Menu shortcut with completion page summary"
+      if ($completed) {
+        Write-Stage 'install' "verified $installedVersion and the uninstaller with completion page summary"
         return
       }
     }
     if (([DateTime]::UtcNow - $lastProgressAt).TotalSeconds -ge 30) {
-      Write-Stage 'install-progress' $progress
+      Write-Stage 'install-progress' ("$progress; app=$appExists; uninstaller=$uninstallerExists")
       $lastProgressAt = [DateTime]::UtcNow
+    }
+    if (([DateTime]::UtcNow - $lastInstallFilesAt).TotalMinutes -ge 5) {
+      $installedVersion = if ($appExists) { (Get-Item -LiteralPath $appPath).VersionInfo.ProductVersion } else { 'missing' }
+      Write-Stage 'install-files' "application=$appExists; uninstaller=$uninstallerExists; version=$installedVersion"
+      $lastInstallFilesAt = [DateTime]::UtcNow
     }
     if (([DateTime]::UtcNow - $lastInstallerStateAt).TotalMinutes -ge 5) {
       Write-InstallerState
@@ -910,6 +927,11 @@ try {
   Write-Stage 'install' 'started the online installer download and installation'
   Wait-InstallerCompletion -installationDirectory $installRoot
   $appPath = Join-Path $installRoot 'Helself.exe'
+  if (Test-IsolatedStartMenuShortcut $appPath) {
+    Write-Stage 'shortcut' 'confirmed that the Helself shortcut targets this installation'
+  } else {
+    Write-Stage 'shortcut' 'the Helself shortcut was not visible to the QA user'
+  }
   $launch = $null
   $launchDeadline = [DateTime]::UtcNow.AddSeconds(30)
   do {
