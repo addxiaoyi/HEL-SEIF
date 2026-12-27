@@ -36,12 +36,19 @@ jobs:
 
           $qaUser = 'helself-public-qa'
           $qaPassword = ConvertTo-SecureString (([Guid]::NewGuid().ToString('N')) + 'Aa1!') -AsPlainText -Force
-          $qaRoot = Join-Path $env:RUNNER_TEMP 'helself-public-qa-evidence'
+          $qaRoot = Join-Path ([Environment]::GetFolderPath('CommonDocuments')) ('helself-public-qa-' + [Guid]::NewGuid().ToString('N'))
+          $artifactRoot = Join-Path $env:RUNNER_TEMP 'helself-public-qa-evidence'
+          $artifactLog = Join-Path $artifactRoot 'helself-public-online-qa.log'
+          $stdoutLog = Join-Path $artifactRoot 'helself-public-online-qa.stdout.log'
+          $stderrLog = Join-Path $artifactRoot 'helself-public-online-qa.stderr.log'
           $previousRunnerTemp = $env:RUNNER_TEMP
+          $logPath = $null
+          $child = $null
           try {
             if (Get-LocalUser -Name $qaUser -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $qaUser -ErrorAction Stop }
             New-LocalUser -Name $qaUser -Password $qaPassword -AccountNeverExpires -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
             New-Item -ItemType Directory -Path $qaRoot -Force | Out-Null
+            New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
             $acl = Get-Acl -LiteralPath $qaRoot
             $rule = New-Object System.Security.AccessControl.FileSystemAccessRule("$env:COMPUTERNAME\\$qaUser", 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
             $acl.AddAccessRule($rule)
@@ -52,10 +59,11 @@ jobs:
             $credential = [pscredential]::new("$env:COMPUTERNAME\\$qaUser", $qaPassword)
             $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-Tag', $tag, '-AssetUrl', $asset[0].browser_download_url, '-ExpectedSize', [string]$asset[0].size, '-LogPath', $logPath)
             $env:RUNNER_TEMP = $qaRoot
-            $child = Start-Process -FilePath $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory (Get-Location).Path -ArgumentList $arguments -PassThru -Wait
-            if ($child.ExitCode -ne 0) { throw "Public installer QA failed under the standard user with exit code $($child.ExitCode)." }
+            $child = Start-Process -FilePath $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory (Get-Location).Path -ArgumentList $arguments -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru -Wait
           } finally {
             $env:RUNNER_TEMP = $previousRunnerTemp
+            New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
+            if (Test-Path -LiteralPath $logPath -PathType Leaf) { Copy-Item -LiteralPath $logPath -Destination $artifactLog -Force }
             Remove-LocalUser -Name $qaUser -ErrorAction SilentlyContinue
             for ($attempt = 0; $attempt -lt 5; $attempt++) {
               $profile = Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object LocalPath -eq (Join-Path $env:SystemDrive "Users\\$qaUser")
@@ -63,7 +71,10 @@ jobs:
               $profile | Remove-CimInstance -ErrorAction SilentlyContinue
               Start-Sleep -Seconds 1
             }
+            Remove-Item -LiteralPath $qaRoot -Recurse -Force -ErrorAction SilentlyContinue
           }
+          if ($null -eq $child) { throw 'The standard-user PowerShell process did not start.' }
+          if ($child.ExitCode -ne 0) { throw "Public installer QA failed under the standard user with exit code $($child.ExitCode)." }
       - name: 保存公开安装器验收日志
         if: always()
         uses: actions/upload-artifact@v4
@@ -71,6 +82,8 @@ jobs:
           name: windows-public-online-installer-${{ inputs.tag }}
           path: |
             ${{ runner.temp }}/helself-public-qa-evidence/helself-public-online-qa.log
+            ${{ runner.temp }}/helself-public-qa-evidence/helself-public-online-qa.stdout.log
+            ${{ runner.temp }}/helself-public-qa-evidence/helself-public-online-qa.stderr.log
           if-no-files-found: warn
           retention-days: 14
       - name: 清理标准用户验收目录
