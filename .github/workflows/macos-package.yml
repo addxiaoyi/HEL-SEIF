@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.target == 'linux' && '["linux"]' || inputs.target == 'macos-arm64' && '["macos-arm64"]' || inputs.target == 'macos-x64' && '["macos-x64"]' || '["macos-arm64","macos-x64","linux"]') }}
-    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-24.04' || matrix.platform == 'macos-arm64' && 'macos-15' || 'macos-15-intel' }}
+    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-24.04' || matrix.platform == 'macos-arm64' && 'macos-26' || 'macos-15-intel' }}
     timeout-minutes: 25
     env:
       BUILD_ARCH: ${{ matrix.platform == 'macos-arm64' && 'arm64' || 'x64' }}

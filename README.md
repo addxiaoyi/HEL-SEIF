@@ -27,7 +27,7 @@
 
 资料保存在本机；通过 SSH、DNS、TLS 和服务商 API 读取实际状态，通过你配置的模型进行有来源的问答。喜欢Helself的话，欢迎 [Star 本项目](https://github.com/addxiaoyi/HEL-SEIF)、提交 Issue 或贡献改进。
 
-**当前正式版仍是 v1.17.15。** v1.17.16 已有 Windows x64 候选离线包，正在完成新版卸载缓存修复、应用内升级与卸载验证。正式公开 v1.17.16 仍需候选通过 Windows CI 并由 Release 工作流重建全部附件；在此之前，请从 [Releases 页面](https://github.com/addxiaoyi/HEL-SEIF/releases)获取当前正式版本。
+**当前正式版仍是 v1.17.15。** v1.17.16 的 Windows hosted 候选安装、应用内更新、首次启动、资料保留和卸载后缓存清理已在 [CI #52248950342](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52248950342) 通过。正式公开 v1.17.16 仍需确认签名模式、由 Release 工作流重建完整附件并复验公开更新 feed；在此之前，请从 [Releases 页面](https://github.com/addxiaoyi/HEL-SEIF/releases)获取当前正式版本。
 
 [社区友链 · LINUX DO](https://linux.do/) · 真诚、友善、团结、专业。
 
@@ -49,9 +49,9 @@
 
 2026-12-27：v1.17.15 已成为最新正式版，[GitHub Release](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.15) 与产品首页显示正常。正式附件共 8 项，离线安装包 116,336,420 字节，在线引导器 61,952 字节，便携版 165,446,788 字节。托管 Windows runner 通过公开在线安装器验收 [#52087808415](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52087808415)，在隔离标准用户下从 Release 取得在线引导器和公开离线载荷，完成安装和首次启动并清理验收安装。公开 v1.17.14 至 v1.17.15 更新先在 #52225691723 因注册检查提前失败；后续 runner #52230123418 已通过正式更新下载、安装、启动、资料保留及自启偏好检查，但发现卸载后残留 4 项更新缓存。v1.17.16 因此加入 NSIS 清理及卸载缓存复验。桌面更新恢复回归覆盖中断、完整性失败、目录权限恢复、安装器启动重试、重启后续传缓存和阻止降级。30,000 篇文档 60 分钟长测详情见 [v1.17.15 发布说明](docs/releases/v1.17.15.md)。
 
-发布监控脚本复核了八项附件响应长度、`latest.yml` 中的版本和正式安装包，以及首页与使用教程的 Release 链接。1.17.15 附件为未签名发布，当前没有可用的受信代码签名证书。真实模型、测试邮箱和探针配置仍待具备。Apple Silicon runner 当前没有可用机位，维护者也没有真实 Mac 或 Linux 桌面设备。`docs/releases/v1.17.15.md` 及 [本轮验收记录](docs/QA-2026-11-19.md) 保留各平台检查结果和限制。
+发布监控脚本复核了 v1.17.15 八项附件响应长度、`latest.yml` 中的版本和正式安装包，以及首页与使用教程的 Release 链接。该版附件未签名，当前没有可用的受信代码签名证书。真实模型、测试邮箱和探针配置仍待具备。v1.17.16 的 Apple Silicon runner 尝试 [#52249951065](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52249951065) 等待分配约 15 分钟后取消，没有启动构建；维护者也没有真实 Mac 或 Linux 桌面设备。[v1.17.15 发布记录](docs/releases/v1.17.15.md)、[v1.17.16 发布记录](docs/releases/v1.17.16.md) 与 [本轮验收记录](docs/QA-2026-11-19.md) 保留各平台检查结果和限制。
 
-2026-12-28：GitHub Windows runner 已通过公开下载、从 v1.17.14 升级至 v1.17.15、更新后首次启动、文档保留和自启偏好保留检查。卸载后仍有 4 项 Helself 更新缓存。v1.17.16 加入 NSIS 专属缓存清理和 runner 卸载残留断言。Windows x64 候选安装包为 116,336,902 字节，正式附件、应用内更新复验和无残留结论待 CI 与公开 Release 完成。当前未找到签名证书或专用真实模型、邮箱和探针配置。v1.17.15 平台、监控及长测证据见 [QA 记录](docs/QA-2026-11-19.md) 和 [版本说明](docs/releases/v1.17.15.md)。
+2026-12-28：GitHub Windows runner 已通过公开 v1.17.15 安装、候选 v1.17.16 应用内更新、新版首次启动以及文档和自启偏好保留。卸载后核验未发现安装登记、快捷方式、自启、协议、通知或 updater cache 残留，独立测试资料和下载也已清理。CI 构建的候选安装器为 116,336,632 字节；本机另有一份 116,336,902 字节的候选包。它们都不属于公开附件。正式 Release 和公开 feed 验收待完成。当前未找到可用签名证书或隔离真实模型、邮箱和探针配置。详见 [QA 记录](docs/QA-2026-11-19.md) 和 [候选版本说明](docs/releases/v1.17.16.md)。
 
 ### 1.17.3
 
