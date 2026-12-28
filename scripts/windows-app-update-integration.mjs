@@ -594,7 +594,12 @@ try {
   const installedState = await windowsState();
   await record("public-base-installation-registry", { entries: installedState.install });
   assert.deepEqual(installedState.install, [
-    { displayName: "Helself", version: baseVersion, scope: "HKCU", isolatedDestination: true },
+    {
+      displayName: "Helself " + baseVersion,
+      version: baseVersion,
+      scope: "HKCU",
+      isolatedDestination: true,
+    },
   ]);
   assert.equal(
     installedState.startup,
