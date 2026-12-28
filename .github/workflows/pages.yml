@@ -3,9 +3,6 @@ on:
   push:
     branches: [main]
     paths: ["site/**", "scripts/build-site*", ".github/workflows/pages.yml"]
-  release:
-    types: [published, edited, deleted, unpublished]
-  # GITHUB_TOKEN 创建的 Release 不会再次触发 release 事件。
   workflow_run:
     workflows: ["Windows 正式版"]
     types: [completed]
