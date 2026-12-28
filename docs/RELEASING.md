@@ -1,14 +1,8 @@
 # 发布流程
 
-当前正式版 v1.17.16 于 2026-12-28 09:19:12 UTC 以未签名模式公开发布。Windows 与多架构 Web 镜像正式构建、公开在线安装、从 v1.17.15 经公开更新源升级和完整卸载均通过。Pages 已同步正式附件链接。[v1.17.16 发布记录](releases/v1.17.16.md)
+正式桌面发布面向 Windows x64，网页版发布 amd64 和 arm64 镜像。macOS 和 Linux 的打包及验证范围按各版本记录。
 
-`package-desktop.mjs` 负责生成安装包。正式 Release 由 `release.yml` 的 GitHub 上传步骤创建。
-
-Windows 完整卸载需额外检查 electron-updater 在实际 `%LOCALAPPDATA%\helself-updater` 的缓存下载和恢复副本。发布验收让 NSIS 处理这项目录的清理，并在随后对同一目录实读断言为空。测试子进程传入资料隔离路径时，也需验证更新进程和安装器在同一个 `LOCALAPPDATA` 下使用各自路径，以免残留检查指向另一处缓存。
-
-当前分支的前端性能维护改动已进入 v1.17.14 公开附件。首页监控卡、资产详情、SSH 终端、命令面板、资产表单、邮件阅读器和设置分组改为按需加载，Markdown 解析器只在导入或保存 Markdown 内容时加载，文档编辑器、Recharts 图表和网页终端也在进入对应页面或面板时加载。桌面和网页版初始入口分别为 464.39 kB 和 464.34 kB，gzip 分别为 142.41 kB 和 142.39 kB，构建报告不再出现无效动态导入警告。文档列表壳约 13.52 kB，编辑器约 423.18 kB，图表约 345.83 kB，终端约 331.17 kB。
-
-更新器在下载或校验失败后清理无效安装包并提供“重新下载”。安装准备或安装器启动失败时保留已校验载荷并提供“重试安装”。`node scripts/updater-engine-integration.mjs` 使用真实 NSIS 更新引擎、隔离 HTTP 服务、Windows ACL 和重启后的 Electron 进程，覆盖损坏包重下、断线重试、写入权限恢复、安装器启动重试、重启后恢复更新缓存、并发请求合并及禁止降级。更新恢复脚本使用替代安装入口。完整安装升级、资料保留和卸载由安装验收脚本检查。[Windows 验收 #51892662937](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/51892662937)
+v1.17.16 于 2026-12-28 09:19:12 UTC 以未签名模式公开发布。公开在线安装、从 v1.17.15 应用内更新、首次启动和完整卸载均通过托管 Windows 验收，Pages 已同步下载入口。见 [v1.17.16 发布记录](releases/v1.17.16.md)。本地打包与正式上传是独立步骤。
 
 ## 不发布的 Windows 安装验收
 
@@ -17,7 +11,7 @@ Windows 完整卸载需额外检查 electron-updater 在实际 `%LOCALAPPDATA%\h
 该工作流包含 Windows 临时路径规范化、国际化检查、原生终端及快捷方式辅助程序测试。它强制触发原生通知初始化，并在安装、首次启动、覆盖和升级后启动四个阶段检查目标、图标、工作目录、AUMID 与 GUID 类型的 Toast 激活身份。最终源码提交推送后，可对发行分支执行：
 
 ```bash
-gh workflow run windows-validation.yml --repo addxiaoyi/HEL-SEIF --ref codex/complete-quality-and-installation
+gh workflow run windows-validation.yml --repo addxiaoyi/HEL-SEIF --ref <发行分支>
 ```
 
 将工作流实际验证的提交、运行地址、结论和产物清单写入本轮验收记录。工作流成功不创建公开下载地址；源码检查、打包、完整试装及公开发布分别记录。
@@ -26,18 +20,25 @@ gh workflow run windows-validation.yml --repo addxiaoyi/HEL-SEIF --ref codex/com
 
 ## 产品主页与下载状态同步
 
-[GitHub Pages 下载页](https://addxiaoyi.github.io/HEL-SEIF/)使用 `site/` 下的模板和图片。版本、日期、更新摘要、安装包、插件及校验文件取自 GitHub 的最新正式版；发布说明首段用于官网下载摘要，优先说明用户能看到的变化和升级建议。
+产品主页使用 `site/` 下的模板、图片和 GitHub 最新正式版数据。首页和使用指南共用一个下载区，链接到同版的离线包、浏览器插件、校验清单及该版本提供的在线安装器、便携版和 Windows 签名记录。发布说明的首段会显示为官网摘要，先说明用户可见的变化和升级建议。[GitHub Pages 下载页](https://addxiaoyi.github.io/HEL-SEIF/#download)
 
-`产品主页` 工作流在页面源码改动、Release 发布、编辑、删除或撤回，以及 `Windows 正式版` 流水线完成后自动部署，也支持手动运行。使用 `workflow_run` 接续由 `GITHUB_TOKEN` 创建的 Release。发布后的验收或镜像推送失败时，官网仍以实际公开的正式版为准。
+`产品主页` 工作流由主分支页面源码改动、Release 发布或变更，以及同仓库的 `Windows 正式版` 工作流结束触发，也支持手动运行。`GITHUB_TOKEN` 创建 Release 时由 `workflow_run` 接续。若已经上传 Release，而后续公开验收或镜像任务失败，官网仍按实际公开的正式版生成。
 
-官网、监控和公开应用内更新验收统一使用 GitHub `/releases/latest`。官网先检查是否存在公开正式版，只有正式版列表为空时才渲染待发布页面。API 异常或正式版附件不完整时构建失败，线上站点保留上次部署。
+构建先检查是否存在公开正式版，再使用 GitHub `/releases/latest` 选择版本，与公开监控和应用内更新入口保持一致。查询成功且正式版列表为空时才传入 JSON `null` 并显示待发布页面。API 异常或发布附件不完整时，构建失败并保留上次线上部署。
 
 使用 Bash、GitHub CLI 和 jq 进行与工作流一致的本地预览：
 
 ```bash
 set -euo pipefail
 mkdir -p release
-gh api repos/addxiaoyi/HEL-SEIF/releases/latest > release/pages-release.json
+repo=addxiaoyi/HEL-SEIF
+published=$(gh api "repos/$repo/releases" --paginate --slurp |
+  jq '[.[][] | select(.draft == false and .prerelease == false)] | length')
+if [[ "$published" == 0 ]]; then
+  echo null > release/pages-release.json
+else
+  gh api "repos/$repo/releases/latest" > release/pages-release.json
+fi
 node --test scripts/build-site.test.mjs
 node scripts/build-site.mjs release/pages-release.json release/site
 ```
@@ -48,7 +49,7 @@ node scripts/build-site.mjs release/pages-release.json release/site
 
 ## 版本准备
 
-将 `package.json`、`package-lock.json` 根版本、`browser-extension/manifest.json` 和 `src/lib/changelog.ts` 更新到同一目标版本。执行 `node scripts/write-changelog.mjs` 同步 `CHANGELOG.md`。在对应版本说明中记录构建和公开验收。目标标签须指向包含正式 Windows 工作流且已通过 Windows 验收的提交。
+将 `package.json`、`package-lock.json` 根版本、`browser-extension/manifest.json` 与 `src/lib/changelog.ts` 更新到同一版本。执行 `node scripts/write-changelog.mjs` 同步 `CHANGELOG.md`。在 `docs/releases/` 的对应版本说明中记录用户可见变更、构建和公开验收链接。目标标签须指向包含正式发布流程且已通过 Windows 验收的提交。保留历史版说明原有范围。
 
 ## 必须验证
 
@@ -86,11 +87,11 @@ npm run extension:build
 
 打包脚本将主进程及编译后的界面放入系统临时目录中的独立暂存区，使用仓库锁文件版本安装 `ssh2`、`electron-updater`、`imapflow`、`openai`、`minisearch`、`nodemailer`、`mailparser`、`html-to-text`、`sanitize-html`、`unified`、`remark-parse`、`remark-gfm`、`js-yaml`、`@noble/hashes` 及其运行依赖（清单在 `scripts/package-stage.mjs`，主进程新引用的第三方包没有加入清单时打包会直接报错），再通过 electron-builder 内置的目录遍历器收集依赖，避免将网页构建工具装进桌面包。暂存区先解析真实路径，npm 子进程只通过工作目录定位项目，避免 macOS 符号链接路径与 `--prefix` 解析不一致。排除可选原生加速模块，SSH 使用库自带的 JavaScript 实现；无需 Visual Studio 编译环境。复用本机已安装的同版本 Electron，输出到 `release/v版本号/`；构建结束清理暂存区。
 
-安装包生成后检查版本和包内容。将本次构建目录下的 `win-unpacked/Helself.exe` 分别传给 `node scripts/release-smoke.mjs` 和 `node scripts/packaged-profile-integration.mjs`，验证打包程序及重启后资料保留。脚本使用独立临时数据目录，完整试装在一次性 Windows runner 上进行。
+安装包生成后，将 `release/v版本号/win-unpacked/Helself.exe` 传给 `scripts/release-smoke.mjs` 和 `scripts/packaged-profile-integration.mjs`，验证打包程序及重启后资料保留。这些脚本使用独立临时数据目录。完整试装仍交给一次性 Windows runner。
 
-记录最终源码提交、各命令的实际结果、签名状态及尚未验收的边界。输出目录为 `release/v版本号/`。安装器、在线载荷、便携版和更新元数据必须来自同一批构建，记录该批次的附件大小和验收结果。
+记录最终源码提交、实际验证结果、签名状态及待验收范围。核对离线包、在线引导器及其载荷描述、便携版、更新元数据和校验清单均来自同一批正式构建。候选产物的数据单独记录。
 
-发布提交包含源码、文档和必要资源。先确认 Windows、网页、安装器和应用内更新验收结果，再为验收通过的提交创建版本标签。手动运行 Windows 正式版工作流，传入现有标签，由工作流上传同一批构建的离线安装包、在线引导器、便携版 ZIP、浏览器扩展包、`latest.yml`、blockmap、`WINDOWS-SIGNATURES.json` 和 `SHA256SUMS.txt`。发布后检查公开下载、Pages 版本展示和 Windows 公开升级。
+发布时提交源码、文档和必要资源。将标签指向已验证的提交，手动启动 `Windows 正式版` 并传入已有标签。工作流上传离线安装包、在线引导器、便携版 ZIP、浏览器扩展 ZIP、`latest.yml`、blockmap、`WINDOWS-SIGNATURES.json` 和 `SHA256SUMS.txt`。创建 Release 后检查公开下载、Windows 公开验收和 Pages 版本展示。
 
 1.3.1 的 Windows 正式发布流水线额外运行 `passwords-desktop-integration.mjs` 验证实际打包程序的 CSV、加密库、后台资产同步、锁库与文档保存，并在 `extension:build` 后运行 `browser-companion-integration.mjs` 加载真实扩展，覆盖原生表单整页导航、多账号填写与文档提示。依赖中文界面标签的 Electron 测试必须显式设置 `locale: "zh-CN"`，不能依赖开发机的系统语言。测试只使用独立临时资料和合成账号，不读取真实浏览器密码库；真实浏览器原生 CSV 导入结果与第三方在线文档兼容性应单独记录。
 
@@ -100,25 +101,13 @@ npm run extension:build
 
 首次公开仓库时检查可达历史、截图和附件，不只扫描当前目录。确认源码许可证及第三方声明，排除用户数据、真实邮箱、Token、回调链接及个人浏览器截图。历史中已存在的信息不能靠删除当前文件解决，历史处理和仓库可见性变化应由维护者明确决定。
 
-Windows 正式发布通过手动运行 `release.yml` 创建。工作流默认要求可信 Authenticode 签名。发布未签名附件需明确选择 `signing_mode=unsigned`，在发布说明标明签名状态，工作流会登记各目标文件的 `NotSigned` 状态。v1.17.16 按该模式发布。启用可信签名时，请配置受信证书，从最终源码标签重建整套附件，复核签名、时间戳和签名收据，再复验在线和离线安装、覆盖升级、公开应用内更新及卸载。签名检查通过后才可上传附件。证书私钥与密码存入专用密钥存储。
+Windows 正式发布由手动运行 `release.yml` 创建。默认 `signing_mode=signed`，要求可信 Authenticode 签名。显式选择 `signing_mode=unsigned` 时，工作流要求桌面主程序、在线和离线安装器均为 `NotSigned`，并写入签名记录。v1.17.16 使用了该模式。
 
-## 1.17.2 原生在线安装器
+### Authenticode 签名接入
 
-离线包完成后运行 `npm run desktop:online`，编译并测试 WPF 原生引导器；如启用签名，应先完成离线包签名。引导器中固定同一版本离线包的官方地址、长度与 SHA256；离线包被重新签名或重新构建时必须重新生成引导器，最后才计算 SHA256SUMS。新增发布附件 `Helself-版本-online-setup.exe`，不要用它替换 `latest.yml` 指向的离线包。
+在仓库 Actions Variables 设置 `HELSELF_SIGN_CERT_SHA1` 指定发布证书。签名任务检查 runner 当前用户的 `Cert:\CurrentUser\My` 中是否有指纹匹配、在有效期内、支持代码签名且可访问私钥的证书。可在 runner 预装证书，或在证书提供方允许导入 PFX 时，将 PFX 的 Base64 内容放入仓库 Actions Secrets 的 `HELSELF_SIGN_CERT_BASE64`，按工作流配置提供所需的 PFX 密码。任务结束时会清理本次导入的证书和私钥。证书或签名不可用时，签名发布失败。[PFX 导入步骤](../.github/workflows/release.yml)
 
-运行 `node scripts/installer-startup-integration.mjs`，使用隔离的 HKCU 测试键验证实际 NSIS 宏，不触碰日常自启项。Windows CI 额外设置 `HELSELF_INSTALLER_REAL_TEST=1`，在一次性 runner 上试装与卸载实际包，检查目录、版本、自启项与卸载清理；此开关禁止在日常电脑执行。
-
-下载页同时提供在线、离线和便携版，旧 Release 没有在线附件时不伪造下载地址。GUI 预览、真实下载与真实安装检查分别记录；Windows 管理员授权确认和第三方安全软件提示不能由 UI 单元检查替代。
-
-公开发布后补做一次现场链路验收。使用干净的 Windows x64 环境，从产品主页打开同一版本的在线安装器，记录公开附件响应、引导器显示的版本、载荷地址与长度。运行引导器，确认它从 GitHub 下载公开的离线包，下载中断后可以重试，下载完成后继续安装并首次启动 Helself。记录下载、安装、首次启动和卸载结果，不把 CI 中运行内嵌离线包的结果写成公开 CDN 下载成功。网络不可达时保留失败证据，待网络恢复后重试。
-
-仓库中的 Windows 公开在线安装器验收手动工作流会在一次性 windows-latest runner 上读取指定 GitHub Release，下载公开在线安装器，通过 WPF UI Automation 选择隔离的当前用户目录，等待在线安装器从公开地址下载并校验离线包，启动已安装程序后执行静默卸载。工作流在安装前拒绝已有 Helself/Nanpad 安装、快捷方式和自启项，卸载后检查程序、注册表、快捷方式和自启项，并上传日志。该流程只验证公开 CDN 安装链路，不会创建 Release 或替换附件。
-
-### Authenticode 签名验收
-
-正式 Release 工作流在 GitHub 托管的临时 Windows runner 导入 PFX。将 PFX 文件的 Base64 编码保存为 Actions secret `HELSELF_SIGN_CERT_BASE64`，需要密码的 PFX 才配置 `HELSELF_SIGN_CERT_PASSWORD`，并将证书 thumbprint 配置到 repository variable `HELSELF_SIGN_CERT_SHA1`。工作流确认 PFX 包含目标证书，核对目标证书的私钥、有效期和代码签名 EKU，允许 PFX 附带证书链。导入阶段会记录本次新增的证书，即使导入或校验失败，任务末尾也会删除新增证书及其私钥，并清理临时 PFX。证书应由可信 CA 签发，PFX 只包含本次签名所需材料。
-
-本机打包也可将同一代码签名证书安装到 Windows 当前用户证书存储区 `Cert:\CurrentUser\My`，再设置 `HELSELF_SIGN_CERT_SHA1`。签名步骤使用可信时间戳服务并验证实际签名结果；构建后运行 `scripts/verify-windows-release-signatures.ps1` 检查签名者、时间戳和目标文件。签名后的包必须重新执行全新安装、首次启动、覆盖升级、应用内更新、卸载和在线安装器下载验收。证书私钥、密码和完整证书内容不写入仓库或日志。
+从同一正式标签构建和签署所有文件。工作流复核签名、时间戳及同版附件关系后才上传。首次启用签名或轮换证书后，复验在线及离线安装、首次启动、旧版应用内升级和卸载。证书私钥或密码只放在受保护的签名环境或仓库 Secrets 中。另见 [Windows 签名说明](WINDOWS-SIGNING.md)。
 
 ### 真实模型、邮箱和云端探针联调
 
@@ -134,19 +123,23 @@ Windows 正式发布通过手动运行 `release.yml` 创建。工作流默认要
 
 一次性测试数据结束后，删除新建探针主机与检查项，停止测试 Agent／隔离服务并撤销临时凭据，清除本机密钥库和下载／临时工作目录中的测试凭据及邮箱内容。未提供真实配置前只记录为「待凭据」，不得将合成服务通过、SMTP 接受、协议响应或探针健康端点单独写成端到端联调成功。
 
-## 公开发布后监控
+## 公开发布后验收与监控
 
-`公开发布状态检查` 在默认分支每六小时及产品主页成功部署后检查最新正式版，也支持手动触发。它核对公开附件响应、`latest.yml` 的版本与更新目标、首页下载和签名校验链接，以及指南到下载区的入口。在线引导器会完整读取并核对字节数，大附件通过 HEAD 请求检查响应和长度。
+Windows Release 上传后，正式工作流按本次标签调用公开在线安装验收，在一次性 Windows runner 中从 GitHub 下载在线引导器和同版离线载荷，验证安装、首次启动与卸载。若本次发布仍是 GitHub 最新正式版且有更早的公开正式版，自动选取版本号最接近的旧版验证公开应用内更新、资料与自启设置保留，以及卸载后清理。验收证据在各任务日志和产物中。手动重跑公开安装时指定 `tag`，重跑公开应用内更新时指定 `release_tag`、`base_tag` 和 `public_feed=true`。候选包的安装和升级验收使用手动工作流，与公开下载链路分开记录。
 
-此检查只记录当前公开资源可达性，不采集个人 IP、设备、账户、登录或更新会话。GitHub 公开汇总下载计数可以作为粗略发布趋势，不能区分用户，也不等于安装成功；登录失败、实际更新失败与自托管实例启动错误没有隐私安全的现成遥测通道，仍需用户主动反馈或由管理员在本机查看日志。
-
-Windows Release 上传后，正式流水线用本次标签启动公开在线安装验收。如果该版本是 GitHub 最新正式版，且有更早的公开正式版，就从版本号最接近的旧版自动执行应用内升级、首次启动、资料保留和卸载复验。验收日志附在对应运行中。手动重跑在线安装时指定 `tag`，重跑公开更新时设置 `public_feed=true` 并指定 `release_tag` 和 `base_tag`。v1.17.16 从公开 v1.17.15 升级的记录见 [#52264946111](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52264946111)。
+`公开发布状态检查` 在默认分支每六小时、产品主页部署成功后或手动触发时，检查最新正式版附件的 HTTP 响应和长度、`latest.yml` 的版本及安装包指向、官网下载安装入口与使用指南。日志只记录公开资源状态；应用安装结果由 Windows 验收确认，自托管启动及登录问题仍通过用户反馈和实例日志排查。
 
 ## 网页版镜像发布
 
-正式流水线先推送 amd64 和 arm64 的版本镜像，再确认该版本仍为 GitHub 最新正式版，随后把已推送的镜像标记为 `latest`。手动运行 `网页版镜像` 只重建指定正式版本。需要固定版本部署时，见[网页版部署指南](WEB.md#用-docker-部署推荐)。
+正式发布先构建并推送对应版本的 amd64 和 arm64 镜像。若该版仍是 GitHub 最新正式版，工作流将刚推送的镜像摘要标记为 `latest`。手动运行 `网页版镜像` 会重新构建并推送指定公开正式版的版本标签，重新构建可覆盖已有版本标签。使用 `ghcr.io/addxiaoyi/helself-web@sha256:…` 形式可按镜像摘要固定部署内容。
 
-2026-12-26 09:23 UTC 本机检查 v1.17.14 时，GitHub 附件 CDN 连续三次连接超时。11:33 UTC 复查八项附件、更新元数据、首页和指南链接均通过。
+## 1.17.2 原生在线安装器
+
+离线包完成后运行 `npm run desktop:online`，编译并测试 WPF 原生引导器；如启用签名，应先完成离线包签名。引导器中固定同一版本离线包的官方地址、长度与 SHA256；离线包被重新签名或重新构建时必须重新生成引导器，最后才计算 SHA256SUMS。新增发布附件 `Helself-版本-online-setup.exe`，不要用它替换 `latest.yml` 指向的离线包。
+
+运行 `node scripts/installer-startup-integration.mjs`，使用隔离的 HKCU 测试键验证实际 NSIS 宏，不触碰日常自启项。Windows CI 额外设置 `HELSELF_INSTALLER_REAL_TEST=1`，在一次性 runner 上试装与卸载实际包，检查目录、版本、自启项与卸载清理；此开关禁止在日常电脑执行。
+
+下载页同时提供在线、离线和便携版，旧 Release 没有在线附件时不伪造下载地址。GUI 预览、真实下载与真实安装检查分别记录；Windows 管理员授权确认和第三方安全软件提示不能由 UI 单元检查替代。
 
 ## 1.4.0 应用内更新验证
 

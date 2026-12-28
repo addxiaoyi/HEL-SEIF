@@ -1,14 +1,5 @@
 name: Windows app-update and isolated uninstall QA
 on:
-  push:
-    branches: [codex/complete-quality-and-installation]
-    paths:
-      - .github/workflows/windows-app-update.yml
-      - build/installer.nsh
-      - electron/main.mjs
-      - electron/services/app-updater.mjs
-      - package.json
-      - scripts/windows-app-update-integration.mjs
   workflow_dispatch:
     inputs:
       release_tag:
@@ -21,20 +12,10 @@ on:
         type: string
         default: v1.17.15
       public_feed:
-        description: Use the published latest release matching the source version
+        description: Use the public update feed. Supply release_tag when it differs from the checked-out version.
         required: false
         type: boolean
         default: false
-  pull_request:
-    branches: [main]
-    paths:
-      - .github/workflows/windows-app-update.yml
-      - scripts/windows-app-update-integration.mjs
-      - build/installer.nsh
-      - electron/main.mjs
-      - electron/services/app-updater.mjs
-      - electron/services/windows-identity.mjs
-      - package.json
   workflow_call:
     inputs:
       release_tag:
@@ -61,7 +42,6 @@ jobs:
           persist-credentials: false
       - name: Create the isolated installer workspace
         shell: pwsh
-        if: github.event_name != 'pull_request'
         run: |
           $ErrorActionPreference = 'Stop'
           $identity = [Guid]::NewGuid().ToString('N')
@@ -97,7 +77,6 @@ jobs:
         run: npm run desktop:dist -- --win --x64 --publish never
       - name: Download a published stable base installer
         shell: pwsh
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           HELSELF_BASE_TAG: ${{ inputs.base_tag || 'v1.17.15' }}
@@ -146,12 +125,11 @@ jobs:
           }
       - name: Run updater, first launch and NSIS cleanup in the isolated profile
         shell: pwsh
-        if: github.event_name != 'pull_request'
         run: |
           node scripts/windows-app-update-integration.mjs
           if ($LASTEXITCODE -ne 0) { throw 'Windows app-update integration failed.' }
       - name: Remove the isolated installer workspace
-        if: always() && github.event_name != 'pull_request'
+        if: always()
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

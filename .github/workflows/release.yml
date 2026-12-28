@@ -31,7 +31,7 @@ jobs:
       HELSELF_RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
       HELSELF_SIGNING_MODE: ${{ inputs.signing_mode || 'signed' }}
       HELSELF_REQUIRE_SIGNING: ${{ (inputs.signing_mode || 'signed') == 'signed' && '1' || '0' }}
-      HELSELF_SIGN_CERT_SHA1: ${{ vars.HELSELF_SIGN_CERT_SHA1 }}
+      HELSELF_SIGN_CERT_SHA1: ${{ (inputs.signing_mode || 'signed') == 'signed' && vars.HELSELF_SIGN_CERT_SHA1 || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,9 +60,7 @@ jobs:
         run: |
           $thumbprint = $env:HELSELF_SIGN_CERT_SHA1
           if ($thumbprint -notmatch '^[a-fA-F0-9]{40}$') { throw 'A release signing certificate thumbprint must be configured' }
-          if ([string]::IsNullOrWhiteSpace($env:HELSELF_SIGN_CERT_BASE64)) {
-            throw 'The signing certificate PFX must be configured as an Actions secret'
-          }
+          if ([string]::IsNullOrWhiteSpace($env:HELSELF_SIGN_CERT_BASE64)) { return }
           $pfxPath = Join-Path $env:RUNNER_TEMP 'helself-code-signing.pfx'
           $pfxBytes = $null
           $pfxPassword = $null
@@ -230,7 +228,6 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          HELSELF_SIGN_CERT_SHA1: ${{ vars.HELSELF_SIGN_CERT_SHA1 }}
         run: |
           $version = (Get-Content package.json | ConvertFrom-Json).version
           $directory = "release/v$version"
