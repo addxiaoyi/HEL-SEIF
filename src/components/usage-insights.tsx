@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, useEffect, useMemo, useState } from "react";
 import {
   ArrowDownUp,
   ChevronDown,
@@ -21,10 +21,14 @@ import {
 } from "@/lib/usage-insights.mjs";
 import { downloadJson } from "@/lib/utils";
 import { t } from "@/lib/i18n";
-import { UsageCharts } from "./usage-charts";
+import { LazyView } from "./lazy-view";
 import { Button } from "./ui/button";
 import { Select } from "./ui/select";
 import "./usage-insights.css";
+
+const UsageCharts = lazy(() =>
+  import("./usage-charts").then((module) => ({ default: module.UsageCharts })),
+);
 
 const categories = [
   { value: "traffic", label: "流量增量", detail: "只累计两次采集间的有效增量", icon: ArrowDownUp },
@@ -190,7 +194,11 @@ export function UsageInsights({
           </button>
         ))}
       </div>
-      {active && <UsageCharts rows={base} category={category} now={dayStart} />}
+      {active && (
+        <LazyView>
+          <UsageCharts rows={base} category={category} now={dayStart} />
+        </LazyView>
+      )}
       <div className="usage-history">
         <div className="usage-history-heading">
           <div>

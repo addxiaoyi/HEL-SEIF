@@ -1,26 +1,22 @@
-/**
- * Helself 标志：两根圆头立柱与一道横梁构成 H，横梁正中嵌一颗亮色核心。
- * 图标用深色圆角底板（纸白立柱 + 亮绿核心）；界面内用透明版本，立柱跟随文字颜色。
- * 同一几何用于界面、安装图标、网站图标、分享卡与浏览器插件。
- */
-
-/** @typedef {{ x: number, y: number, width: number, height: number }} Rect */
+/** Helself 标志由两片以阶梯状留白咬合的拼块组成。 */
 
 export const BRAND_MARK = {
-  /** 图标底板使用的完整视图。 */
   viewBox: "0 0 64 64",
-  /** 透明标记裁到图形附近，界面里小尺寸也能撑满。 */
-  markViewBox: "11 11 42 42",
-  /** @type {Rect[]} */
-  columns: [
-    { x: 16, y: 14, width: 8, height: 36 },
-    { x: 40, y: 14, width: 8, height: 36 },
+  markViewBox: "8 8 48 48",
+  tilt: "rotate(-10 32 32)",
+  corner: 2,
+  main: [
+    { x: 13, y: 13, width: 29, height: 10 },
+    { x: 13, y: 13, width: 11, height: 31 },
+    { x: 18, y: 22, width: 15, height: 10 },
   ],
-  columnRadius: 4,
-  /** @type {Rect & { radius: number }} */
-  beam: { x: 22, y: 28.75, width: 20, height: 6.5, radius: 3.25 },
-  core: { cx: 32, cy: 32, r: 6 },
-  tile: { radius: 15 },
+  inset: [
+    { x: 42, y: 25, width: 10, height: 26 },
+    { x: 27, y: 41, width: 25, height: 10 },
+    { x: 35, y: 31, width: 13, height: 13 },
+  ],
+  tile: { radius: 14, fill: "#853F32", main: "#FFF1DC", inset: "#F6B377" },
+  insetColor: "#BE6747",
   colors: {
     ink: "#111315",
     paper: "#F6F3EA",
@@ -31,26 +27,27 @@ export const BRAND_MARK = {
   },
 };
 
-/** @param {Rect} rect @param {number} radius */
-function rect(rect, radius) {
-  return `<rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="${radius}"/>`;
-}
-
 /**
- * 透明标记：立柱与横梁跟随文字颜色，核心固定为品牌亮色。
- * @param {{ frame?: string, core?: string, tile?: boolean }} [options]
+ * @param {{ frame?: string, accent?: string }} [options]
  */
 export function brandMark(options = {}) {
-  const { frame = "currentColor", core = BRAND_MARK.colors.lime } = options;
-  const m = BRAND_MARK;
-  const frameRects = [...m.columns.map((column) => rect(column, m.columnRadius)), rect(m.beam, m.beam.radius)].join("");
-  return `<g fill="${frame}">${frameRects}</g><circle cx="${m.core.cx}" cy="${m.core.cy}" r="${m.core.r}" fill="${core}"/>`;
+  const { frame = "currentColor", accent = BRAND_MARK.insetColor } = options;
+  const { main, inset, corner, tilt } = BRAND_MARK;
+  const blocks = [
+    ...main.map((box) => ({ box, fill: frame })),
+    ...inset.map((box) => ({ box, fill: accent })),
+  ];
+  const shapes = blocks.map(
+    ({ box: { x, y, width, height }, fill }) =>
+      `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${corner}" fill="${fill}"/>`,
+  );
+  return `<g transform="${tilt}">${shapes.join("")}</g>`;
 }
 
-/** 深色圆角底板版本，用于图标、网站图标与分享卡。 */
+/** 带底板的应用图标。 */
 export function brandIcon() {
-  const m = BRAND_MARK;
-  return `<rect x="0" y="0" width="64" height="64" rx="${m.tile.radius}" fill="${m.colors.ink}"/>${brandMark({ frame: m.colors.paper })}`;
+  const { tile } = BRAND_MARK;
+  return `<rect width="64" height="64" rx="${tile.radius}" fill="${tile.fill}"/>${brandMark({ frame: tile.main, accent: tile.inset })}`;
 }
 
 /**

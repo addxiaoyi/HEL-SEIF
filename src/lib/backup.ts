@@ -66,7 +66,6 @@ export const SECURE_FILE_LABELS: Record<string, string> = {
   "agent-config.json": "模型 API Key",
   "integrations.json": "云服务与探针连接",
   "image-bed.json": "图床 Key",
-  "main-identity.enc": "Linux.do 主身份",
 };
 
 export const ASSET_KIND_LABELS: Record<string, string> = {

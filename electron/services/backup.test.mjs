@@ -113,7 +113,6 @@ test("打包只收应用资料，排除 Chromium 缓存、临时文件、本机�
     "documents/doc-a.json",
     "documents/doc-b.json",
     "integrations.json",
-    "main-identity.enc",
     "preferences.json",
     "profile.json",
     "usage-history.json",
@@ -149,7 +148,7 @@ test("备份文件是密文：魔数与头部之外看不到资产、清单、�
   assert.equal(preview.summary.assetTotal, 4);
   assert.equal(preview.summary.documents, 2);
   assert.equal(preview.summary.vaultRecords, 2);
-  assert.equal(preview.secure.count, 3);
+  assert.equal(preview.secure.count, 2);
   // 每次备份使用新的盐和 IV，同样内容的两份备份密文不同。
   const again = await createBackup({ root, password: PASSWORD });
   assert.notDeepEqual(again.data.subarray(0, 200), data.subarray(0, 200));
@@ -191,7 +190,7 @@ test("往返恢复：新电脑的资料被整体替换，原资料移入快照�
     secureStorage: machineB,
     now: new Date(2026, 9, 21, 9, 30, 0),
   });
-  assert.deepEqual(staged, { files: 10, secureRestored: 3, secureSkipped: false });
+  assert.deepEqual(staged, { files: 9, secureRestored: 2, secureSkipped: false });
   // 暂存阶段不触碰当前资料。
   assert.equal(await readFile(join(target, "extra.json"), "utf8"), "only on target");
 
@@ -214,10 +213,7 @@ test("往返恢复：新电脑的资料被整体替换，原资料移入快照�
     machineB.decryptString(Buffer.from(integrations.connections[0].encryptedToken, "base64")),
     "cloudflare-token-0001",
   );
-  assert.equal(
-    machineB.decryptString(await readFile(join(target, "main-identity.enc"))),
-    JSON.stringify({ version: 1 }),
-  );
+  await assert.rejects(readFile(join(target, "main-identity.enc")), { code: "ENOENT" });
 
   const snapshot = join(target, SNAPSHOT_DIRECTORY, "20261021-093000");
   assert.equal(await readFile(join(snapshot, "extra.json"), "utf8"), "only on target");
@@ -279,11 +275,7 @@ test("本机已无法解密的凭据不会中断备份，只在预览中列出",
     secureStorage: systemStorage("A"),
   });
   assert.equal(preview.secure.count, 0);
-  assert.deepEqual(preview.secure.failed.sort(), [
-    "agent-config.json",
-    "integrations.json",
-    "main-identity.enc",
-  ]);
+  assert.deepEqual(preview.secure.failed.sort(), ["agent-config.json", "integrations.json"]);
 });
 
 test("错误密码被识别为密码错误，且不暴露任何内容", async (t) => {

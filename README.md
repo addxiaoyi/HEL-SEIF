@@ -26,11 +26,13 @@ Helself 面向需要同时管理主机、域名、证书、邮箱、AI 订阅、
 
 ## 获取 Helself
 
-Windows x64 用户可在[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download)选择在线安装器、离线安装包或便携版，并查看同版的 Windows 签名状态和校验文件。也可在 [GitHub 最新正式版](https://github.com/addxiaoyi/HEL-SEIF/releases/latest) 查看完整附件。
+Windows x64 用户可在[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download)选择在线安装器、离线安装包或便携版。下载区不可用时，可从 [GitHub 最新正式版](https://github.com/addxiaoyi/HEL-SEIF/releases/latest) 获取完整附件。
 
 安装软件不需要 Node.js。首次启动时创建本地主密码，再添加工作区资产。已有密钥库的用户可按原主密码继续使用。
 
-支持应用内更新的安装版可在「设置 → 关于 → 软件更新」检查更新。从 Windows 1.17.3 迁移请先阅读[历史版本迁移指南](docs/WINDOWS-HISTORICAL-UPGRADE.md)。macOS 构建和未签名 CI 测试程序见 [macOS 构建说明](docs/MAC-BUILD.md)。Linux 包构建情况见 [v1.17.16 发布记录](docs/releases/v1.17.16.md)。
+支持应用内更新的安装版可在「设置 → 关于 → 软件更新」检查更新。从 Windows 1.17.3 迁移时，请按[历史版本迁移指南](docs/WINDOWS-HISTORICAL-UPGRADE.md)保留资料并卸载旧版，再安装到原目录。macOS 构建和未签名 CI 测试程序见 [macOS 构建说明](docs/MAC-BUILD.md)。Linux 包构建情况见 [v1.17.16 发布记录](docs/releases/v1.17.16.md)。
+
+自 v1.17.17 起，个人资料保存在本机。曾使用旧版社区账号的用户，可查阅[个人资料与旧版数据](docs/MAIN-IDENTITY.md)了解升级和恢复旧备份时的处理方式。
 
 ## 能用 Helself 做什么
 
@@ -49,7 +51,7 @@ Windows x64 用户可在[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#
 ## 快速开始
 
 1. 从[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download)选择 Windows x64 版本。在线安装器需要访问 GitHub 下载完整程序。目标设备安装时无法访问 GitHub，可提前下载离线安装包。无需安装时选择便携版。
-2. 安装前核对同版的 `WINDOWS-SIGNATURES.json` 和 `SHA256SUMS.txt`。
+2. 安装前请对照同一版本的 `SHA256SUMS.txt` 核对文件，并查看该版 `WINDOWS-SIGNATURES.json`（如有）或发布说明中的签名状态。如果 Windows 提示未知发布者，先确认来源和签名状态，再决定是否运行。
 3. 首次运行后创建本地主密码。建议先添加一个资产并设置续费或检查日期。
 4. 在「设置 → 模型与知识库」配置模型，或在 AI 订阅中连接服务商账号。两种连接凭据分别保存。
 

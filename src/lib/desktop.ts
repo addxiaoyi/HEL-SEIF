@@ -180,6 +180,7 @@ export interface UpdateCheck {
   page: string;
   /** 便携版只提示新版本，由用户下载压缩包覆盖。 */
   manual?: boolean;
+  retry?: "download" | "install";
   reason?: string;
 }
 
@@ -191,8 +192,6 @@ export interface DesktopBridge {
   sync: import("./sync").SyncBridge;
   integrations: import("./integrations").IntegrationsBridge;
   documentAccounts: import("./document-accounts").DocumentAccountsBridge;
-  identities: import("./identities").IdentityBridge;
-  mainIdentity: import("./main-identity").MainIdentityBridge;
   totp: import("./totp").TotpBridge;
   passwords: {
     previewImport(): Promise<null | {

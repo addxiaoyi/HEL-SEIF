@@ -35,19 +35,13 @@
 !macroend
 
 !macro helselfSetShortcutIdentity SHORTCUT
-  Push $R0
-  Push $R1
-  nsExec::ExecToStack '"$INSTDIR\resources\windows-shell\Helself.WindowsShell.exe" --shortcut "${SHORTCUT}" --target "$appExe" --icon "$INSTDIR\resources\helself.ico"'
-  Pop $R0
-  Pop $R1
+  ExecWait '"$INSTDIR\resources\windows-shell\Helself.WindowsShell.exe" --shortcut "${SHORTCUT}" --target "$appExe" --icon "$INSTDIR\resources\helself.ico"' $R0
   ${If} $R0 != "0"
-    DetailPrint "Helself shortcut identity failed: $R0 $R1"
-    MessageBox MB_OK|MB_ICONSTOP "Helself could not configure its Windows shortcut: $R0 $R1" /SD IDOK
+    DetailPrint "Helself shortcut identity failed with exit code $R0"
+    MessageBox MB_OK|MB_ICONSTOP "Helself could not configure its Windows shortcut. Exit code: $R0" /SD IDOK
     SetErrorLevel 1
     Quit
   ${EndIf}
-  Pop $R1
-  Pop $R0
 !macroend
 
 !macro customInstall
@@ -81,5 +75,22 @@
   ; 覆盖升级也会调用旧卸载器；升级不能删掉用户已经开启的自启偏好。
   ${ifNot} ${isUpdated}
     !insertmacro helselfRemoveStartup "Software\Microsoft\Windows\CurrentVersion\Run"
+    ; Remove Electron updater downloads while preserving the user's application profile.
+    ${if} $installMode == "all"
+      SetShellVarContext current
+    ${endif}
+    RMDir /r "$LOCALAPPDATA\helself-updater"
+    ${if} $installMode == "all"
+      SetShellVarContext all
+    ${endif}
+    ; Electron 在当前用户注册 nanpad 协议与通知 COM 服务，卸载时只删除仍指向本安装目录的登记。
+    ReadRegStr $R0 HKCU "Software\Classes\nanpad\shell\open\command" ""
+    ${If} $R0 == '$\"$INSTDIR\Helself.exe$\" $\"%1$\"'
+      DeleteRegKey HKCU "Software\Classes\nanpad"
+    ${EndIf}
+    ReadRegStr $R0 HKCU "Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}\LocalServer32" ""
+    ${If} $R0 == '$INSTDIR\Helself.exe'
+      DeleteRegKey HKCU "Software\Classes\CLSID\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}"
+    ${EndIf}
   ${endIf}
 !macroend

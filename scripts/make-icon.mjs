@@ -4,7 +4,7 @@ import { mkdir, writeFile, copyFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { BRAND_MARK, brandSvg } from "../src/lib/brand-mark.mjs";
+import { BRAND_MARK, brandMark, brandSvg } from "../src/lib/brand-mark.mjs";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const C = BRAND_MARK.colors;
@@ -93,7 +93,9 @@ try {
     });
   }
   // 主屏幕会按系统形状裁切，底色铺满后不会在圆角外出现白边。
-  await page.addStyleTag({ content: `html,body{background:${C.ink}}` });
+  await page.addStyleTag({
+    content: `body{height:100vh;display:grid;place-items:center;background:${BRAND_MARK.tile.fill}}svg{width:88vw;height:88vh}`,
+  });
   for (const size of [180, 192, 512]) {
     await page.setViewportSize({ width: size, height: size });
     await page.screenshot({ path: join(root, `public/brand/icon-maskable-${size}.png`) });
@@ -138,7 +140,7 @@ try {
   await copyFile(join(root, "build/icon.png"), join(root, "public/brand/helself.png"));
   await page.setViewportSize({ width: 1200, height: 720 });
   await page.setContent(
-    `<style>*{box-sizing:border-box}body{margin:0;background:${C.paper};font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:${C.ink}}.board{display:grid;grid-template-columns:1.25fr 1fr;height:720px}.hero{padding:82px 72px;display:flex;flex-direction:column;align-items:flex-start;border-right:1px solid #e0dcd0}.eyebrow{font-size:14px;letter-spacing:4px;color:#6b6b64;margin-bottom:45px}.hero svg{width:174px;height:174px}.name{font-size:54px;letter-spacing:0;font-weight:650;margin-top:26px}.english{font-size:19px;letter-spacing:6px;margin-top:8px;color:#6b6b64}.tagline{font-size:19px;margin-top:32px;color:#6b6b64}.examples{display:flex;flex-direction:column}.dark{background:${C.ink};color:${C.paper};padding:70px 48px;flex:1}.label{font-size:12px;letter-spacing:3px;opacity:.7;margin-bottom:32px}.lockup{display:flex;align-items:center;gap:20px;font-size:32px;font-weight:600}.lockup svg{width:64px;height:64px}.light{padding:48px;background:#ecebe4;flex:1}.sizes{display:flex;align-items:center;gap:26px;margin:30px 0}.sizes svg{flex-shrink:0}.note{font-size:14px;line-height:1.8;color:#6b6b64}.core{color:${C.pine}}</style><div class="board"><div class="hero"><div class="eyebrow">A PLACE FOR WHAT YOU KNOW</div>${icon}<div class="name">Helself</div><div class="english">PERSONAL WORKSPACE</div><div class="tagline">让资料相连，让知识有处安放。</div></div><div class="examples"><div class="dark"><div class="label">YOUR CONNECTED WORKSPACE</div><div class="lockup">${icon}<span>Helself</span></div><div style="margin-top:26px;opacity:.75;font-size:16px">文档 · 账号 · 资产 · AI</div></div><div class="light"><div class="label">CLEAR AT EVERY SIZE</div><div class="sizes">${[64, 40, 24, 16].map((size) => icon.replace('width="64" height="64"', `width="${size}" height="${size}"`)).join("")}</div><div class="note">两根立柱与一道横梁构成 H，<br>横梁正中是亮绿核心。<br><span class="core">透明版跟随文字颜色 · 共享矢量源</span></div></div></div></div>`,
+    `<style>*{box-sizing:border-box}body{margin:0;background:${C.paper};font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:${C.ink}}.board{display:grid;grid-template-columns:1.25fr 1fr;height:720px}.hero{padding:82px 72px;display:flex;flex-direction:column;align-items:flex-start;border-right:1px solid #e0dcd0}.eyebrow{font-size:14px;letter-spacing:4px;color:#6b6b64;margin-bottom:45px}.hero svg{width:174px;height:174px}.name{font-size:54px;letter-spacing:0;font-weight:650;margin-top:26px}.english{font-size:19px;letter-spacing:6px;margin-top:8px;color:#6b6b64}.tagline{font-size:19px;margin-top:32px;color:#6b6b64}.examples{display:flex;flex-direction:column}.dark{background:${C.ink};color:${C.paper};padding:70px 48px;flex:1}.label{font-size:12px;letter-spacing:3px;opacity:.7;margin-bottom:32px}.lockup{display:flex;align-items:center;gap:20px;font-size:32px;font-weight:600}.lockup svg{width:64px;height:64px}.light{padding:48px;background:#ecebe4;flex:1}.sizes{display:flex;align-items:center;gap:26px;margin:30px 0}.sizes svg{flex-shrink:0}.note{font-size:14px;line-height:1.8;color:#6b6b64}.detail{color:${C.pine}}</style><div class="board"><div class="hero"><div class="eyebrow">A PLACE FOR WHAT YOU KNOW</div>${icon}<div class="name">Helself</div><div class="english">PERSONAL WORKSPACE</div><div class="tagline">让资料相连，让知识有处安放。</div></div><div class="examples"><div class="dark"><div class="label">YOUR CONNECTED WORKSPACE</div><div class="lockup">${icon}<span>Helself</span></div><div style="margin-top:26px;opacity:.75;font-size:16px">文档 · 账号 · 资产 · AI</div></div><div class="light"><div class="label">CLEAR AT EVERY SIZE</div><div class="sizes">${[64, 40, 24, 16].map((size) => brandSvg({ size })).join("")}</div><div class="note">两片切角拼块由阶梯形留白分开。<br><span class="detail">陶红图标 · 双色透明标记</span></div></div></div></div>`,
   );
   await page.screenshot({ path: join(root, "public/brand/helself-preview.png") });
   await page.setViewportSize({ width: 1200, height: 630 });
@@ -147,8 +149,8 @@ try {
       ".board{height:630px}.hero{padding:52px 72px}.dark{padding:50px 48px}.light{padding:32px 48px}",
   });
   await page.screenshot({ path: join(root, "public/og.jpg"), type: "jpeg", quality: 90 });
-  const sidebar = `<svg xmlns="http://www.w3.org/2000/svg" width="164" height="314" viewBox="0 0 164 314"><rect width="164" height="314" fill="${C.ink}"/><g transform="translate(38 46) scale(1.375)">${icon.replace(/<svg[^>]*>|<\/svg>/g, "")}</g><text x="82" y="176" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="26" font-weight="600" fill="${C.paper}">Helself</text><path d="M58 201h48" stroke="${C.lime}" stroke-width="3"/><text x="82" y="247" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="${C.paper}">YOUR PERSONAL</text><text x="82" y="265" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="${C.paper}">WORKSPACE</text></svg>`;
-  const installerHeader = `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="57" viewBox="0 0 150 57"><rect width="150" height="57" fill="white"/><g transform="translate(6 8) scale(.64)">${icon.replace(/<svg[^>]*>|<\/svg>/g, "")}</g><text x="57" y="36" font-family="Segoe UI,Arial,sans-serif" font-size="21" font-weight="600" fill="${C.ink}">Helself</text></svg>`;
+  const sidebar = `<svg xmlns="http://www.w3.org/2000/svg" width="164" height="314" viewBox="0 0 164 314"><rect width="164" height="314" fill="${C.ink}"/><g transform="translate(26 101) scale(1.75)">${brandMark({ frame: C.paper })}</g></svg>`;
+  const installerHeader = `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="57" viewBox="0 0 150 57"><rect width="150" height="57" fill="white"/><g transform="translate(106 12.5) scale(.5)">${icon.replace(/<svg[^>]*>|<\/svg>/g, "")}</g></svg>`;
   await saveInstallerBitmap(
     page,
     164,

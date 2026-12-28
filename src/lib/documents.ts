@@ -7,7 +7,6 @@ import { create } from "zustand";
 import type { JSONContent } from "@tiptap/react";
 import type { AssetRef } from "./operations";
 import { desktop } from "./desktop";
-import { markdownContent } from "./document-markdown.mjs";
 import {
   DocumentConflictError,
   documentRevision,
@@ -67,6 +66,8 @@ const local: DocumentsBridge = {
     return withRevision(JSON.parse(raw));
   },
   async save(doc, options) {
+    // 先加载解析器，让版本检查和本地写入在同一轮同步执行。
+    const parser = typeof doc.markdown === "string" ? await import("./document-markdown.mjs") : null;
     const raw = localStorage.getItem("nanpad-doc:" + doc.id);
     const existing: DocumentAsset | null = raw ? JSON.parse(raw) : null;
     if (doc.createOnly && existing) return withRevision(existing);
@@ -78,9 +79,9 @@ const local: DocumentsBridge = {
     const { createOnly: _createOnly, revision: _revision, ...content } = doc;
     const next = {
       ...content,
-      ...(typeof content.markdown === "string"
-        ? { content: markdownContent(content.markdown) }
-        : {}),
+      content: parser && typeof content.markdown === "string"
+        ? parser.markdownContent(content.markdown)
+        : content.content,
       updatedAt: new Date().toISOString(),
     };
     localStorage.setItem("nanpad-doc:" + doc.id, JSON.stringify(next));

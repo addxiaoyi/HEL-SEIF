@@ -3,7 +3,7 @@ import { ViewErrorBoundary } from "./view-error-boundary";
 import { isWeb } from "@/lib/web";
 import { startWebSync } from "@/lib/web-store";
 import { Bot, FileText, House, Phone, Server } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { lazy, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Toaster, toast } from "sonner";
 import { CommandPalette } from "./command-palette";
@@ -11,13 +11,11 @@ import { Composer } from "./composer";
 import { CreateAssetPicker } from "./create-asset-picker";
 import { createInCurrentView } from "@/lib/create-asset";
 import { CaptureInbox } from "./capture-inbox";
-import { AssetDetailPage } from "./expand-layer";
-import { RightRail } from "./right-rail";
+import { LazyView } from "./lazy-view";
 import { Sidebar } from "./sidebar";
 import { WebBottomNav, WebTopBar } from "./web-shell";
 import { GlobalMarkdownImport } from "./global-markdown-import";
 import { Settings, SettingsPage } from "./settings";
-import { SshTerminal } from "./ssh-terminal";
 import { TitleBar } from "./title-bar";
 import { VaultGate } from "./vault-gate";
 import { Onboarding } from "./onboarding";
@@ -45,6 +43,14 @@ import { useVault } from "@/lib/vault-state";
 import { useDocuments } from "@/lib/documents";
 import { t, subscribeLocale, getLocale } from "@/lib/i18n";
 import { useBrowserReminders } from "@/lib/browser-reminders";
+
+const AssetDetailPage = lazy(() =>
+  import("./expand-layer").then((module) => ({ default: module.AssetDetailPage })),
+);
+const SshTerminal = lazy(() =>
+  import("./ssh-terminal").then((module) => ({ default: module.SshTerminal })),
+);
+const RightRail = lazy(() => import("./right-rail").then((module) => ({ default: module.RightRail })));
 
 export function AppShell() {
   const locale = useSyncExternalStore(subscribeLocale, getLocale, () => "zh" as const);
@@ -118,7 +124,11 @@ export function AppShell() {
         s.servers.some((server) => server.id === s.sshServerId)),
   );
   // 资产详情和系统设置页都占据主内容区，列表只隐藏不卸载。
-  const detailOpen = useAppStore((s) => Boolean(s.expanded) || s.settingsPage);
+  const assetOpen = useAppStore((s) => Boolean(s.expanded));
+  const settingsPage = useAppStore((s) => s.settingsPage);
+  const detailOpen = assetOpen || settingsPage;
+  // 会话随最后一个连接关闭而卸载，切换视图只改变可见性。
+  const hasSessions = useAppStore((s) => s.sshSessionIds.length > 0);
   const workspaceScroll = useRef<HTMLDivElement>(null);
   const listScroll = useRef(0);
   useLayoutEffect(() => {
@@ -278,7 +288,11 @@ export function AppShell() {
               !detailOpen && !wideWorkspace && "2xl:border-r 2xl:border-line",
             )}
           >
-            <AssetDetailPage />
+            {assetOpen && (
+              <LazyView>
+                <AssetDetailPage />
+              </LazyView>
+            )}
             <SettingsPage />
             {/* 详情打开时列表只隐藏不卸载，返回时筛选、展开状态都还在。 */}
             <div className="workspace-view" hidden={detailOpen || terminalOpen}>
@@ -288,10 +302,18 @@ export function AppShell() {
               </ViewErrorBoundary>
             </div>
             <div hidden={!terminalOpen || detailOpen}>
-              <SshTerminal active={terminalOpen && !detailOpen} />
+              {hasSessions && (
+                <LazyView>
+                  <SshTerminal active={terminalOpen && !detailOpen} />
+                </LazyView>
+              )}
             </div>
           </main>
-          {!detailOpen && !wideWorkspace && <RightRail className="hidden 2xl:block" />}
+          {!detailOpen && !wideWorkspace && (
+            <LazyView>
+              <RightRail className="hidden 2xl:block" />
+            </LazyView>
+          )}
         </div>
       </div>
     </>

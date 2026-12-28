@@ -127,9 +127,6 @@ jobs:
           "TEMP=$taskTempPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "TMP=$taskTempPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - run: npm ci
-      - name: 安装独立登录服务依赖
-        working-directory: services/identity-login
-        run: npm ci --omit=dev --ignore-scripts
       - name: 安装 Electron 运行时
         run: node node_modules/electron/install.js
       - run: npx playwright install chromium
@@ -137,9 +134,6 @@ jobs:
       - run: npm run lint
       - run: npm run i18n:check
       - run: npm test
-      - name: 验证独立登录服务与出站代理
-        working-directory: services/identity-login
-        run: npm test
       - run: node scripts/updater-engine-integration.mjs
       - run: npm run desktop:dist
       - name: 构建原生在线安装器并验证真实安装与卸载
@@ -187,10 +181,6 @@ jobs:
         run: |
           $version = (Get-Content package.json | ConvertFrom-Json).version
           node scripts/passwords-desktop-integration.mjs "release/v$version/win-unpacked/Helself.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/identity-totp-desktop-integration.mjs "release/v$version/win-unpacked/Helself.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/main-identity-desktop-integration.mjs "release/v$version/win-unpacked/Helself.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/local-usage-packaged-integration.mjs "release/v$version/win-unpacked/Helself.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

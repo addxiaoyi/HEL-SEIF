@@ -11,7 +11,6 @@ import type { AssetKind } from "@/lib/types";
 import { copyText } from "@/lib/utils";
 import { useVault } from "@/lib/vault-state";
 import { t } from "@/lib/i18n";
-import { IdentityPanel } from "./identity-panel";
 import { AccountTotp } from "./account-totp";
 
 /**
@@ -38,9 +37,6 @@ export function AccountPanel({ assetId, kind }: { assetId: string; kind: AssetKi
   const [loadAttempt, setLoadAttempt] = useState(0);
   const composerOpen = useAppStore((s) => s.composerOpen);
   const secretKind = useAppStore((s) => s.secrets.find((item) => item.id === assetId)?.kind);
-  const identityProvider = useAppStore(
-    (s) => s.secrets.find((item) => item.id === assetId)?.identityProvider,
-  );
   const standalone = kind === "secret" && secretKind === "account";
   const copy = standalone
     ? STANDALONE_ACCOUNT_COPY
@@ -55,7 +51,7 @@ export function AccountPanel({ assetId, kind }: { assetId: string; kind: AssetKi
     setChecked(false);
     setLoadError(false);
     void (async () => {
-      if (!vault || !unlocked || (kind === "secret" && identityProvider)) {
+      if (!vault || !unlocked) {
         if (alive) {
           setRecord(null);
           setChecked(false);
@@ -78,18 +74,9 @@ export function AccountPanel({ assetId, kind }: { assetId: string; kind: AssetKi
     return () => {
       alive = false;
     };
-  }, [vault, assetId, unlocked, composerOpen, loadAttempt, kind, identityProvider]);
+  }, [vault, assetId, unlocked, composerOpen, loadAttempt, kind]);
 
   if (!vault) return null;
-  if (kind === "secret" && identityProvider === "linuxdo")
-    return (
-      <>
-        <IdentityPanel key={assetId} assetId={assetId} />
-        <div className="px-4 pb-4">
-          <AccountTotp key={`totp:${assetId}`} assetId={assetId} />
-        </div>
-      </>
-    );
 
   return (
     <section className="border-t border-line px-4 py-4" aria-label={t(copy.title)}>

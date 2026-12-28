@@ -1,4 +1,4 @@
-name: macOS 打包检查
+name: macOS 与 Linux 桌面包检查
 
 on:
   push:
@@ -6,14 +6,22 @@ on:
     # 只改文档、产品主页或图片时不跑完整检查；产品主页由「产品主页」工作流单独部署。
     paths-ignore: ["docs/**", "site/**", "**/*.md", "screenshots/**"]
   pull_request:
+    branches: [main]
     paths-ignore: ["docs/**", "site/**", "**/*.md", "screenshots/**"]
   workflow_dispatch:
+    inputs:
+      target:
+        description: 要构建的平台
+        required: true
+        type: choice
+        default: all
+        options: [all, linux, macos-arm64, macos-x64]
 
 permissions:
   contents: read
 
 concurrency:
-  group: macos-package-${{ github.ref }}
+  group: desktop-package-${{ github.ref }}-${{ inputs.target || 'all' }}
   cancel-in-progress: true
 
 jobs:
@@ -21,14 +29,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15-intel
-            arch: x64
-    runs-on: ${{ matrix.runner }}
+        platform: ${{ fromJSON(inputs.target == 'linux' && '["linux"]' || inputs.target == 'macos-arm64' && '["macos-arm64"]' || inputs.target == 'macos-x64' && '["macos-x64"]' || '["macos-arm64","macos-x64","linux"]') }}
+    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-24.04' || matrix.platform == 'macos-arm64' && 'macos-26' || 'macos-15-intel' }}
     timeout-minutes: 25
     env:
+      BUILD_ARCH: ${{ matrix.platform == 'macos-arm64' && 'arm64' || 'x64' }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@v4
@@ -41,11 +46,32 @@ jobs:
         run: node node_modules/electron/install.js
       - run: node --test scripts/package-stage.test.mjs
       - run: npm run typecheck
-      - name: 构建未签名测试程序
-        run: npm run desktop:pack -- --mac --${{ matrix.arch }}
-      - name: 校验并归档程序
-        env:
-          BUILD_ARCH: ${{ matrix.arch }}
+      - name: 构建 macOS 未签名测试程序
+        if: matrix.platform != 'linux'
+        run: npm run desktop:pack -- --mac "--$BUILD_ARCH"
+      - name: 构建 Linux AppImage
+        if: matrix.platform == 'linux'
+        run: npm run desktop:dist -- --linux --x64 --publish never
+      - name: 安装隔离 Linux 图形验证依赖
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install --yes libfuse2t64 xvfb xauth
+      - name: 验证 Linux 包并启动打包桌面
+        if: matrix.platform == 'linux'
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          APPIMAGE=$(find "release/v$VERSION" -maxdepth 1 -type f -name "Helself-*.AppImage" -print -quit)
+          test -n "$APPIMAGE"
+          test -x "$APPIMAGE"
+          file "$APPIMAGE" | grep -q 'ELF 64-bit LSB.*x86-64'
+          if [ -r /dev/fuse ] && [ -w /dev/fuse ]; then
+            echo "Starting the AppImage with FUSE"
+          else
+            echo "Starting the AppImage in extract-and-run mode because /dev/fuse is unavailable"
+            export APPIMAGE_EXTRACT_AND_RUN=1
+          fi
+          xvfb-run --auto-servernum node scripts/release-smoke.mjs "$APPIMAGE"
+      - name: 验证并归档 macOS 程序
+        if: matrix.platform != 'linux'
         run: |
           VERSION=$(node -p "require('./package.json').version")
           APP=$(find "release/v$VERSION" -maxdepth 2 -type d -name Helself.app -print -quit)
@@ -58,8 +84,16 @@ jobs:
           lipo -archs "$APP/Contents/MacOS/Helself" | grep -q "$MACH_ARCH"
           ditto -c -k --sequesterRsrc --keepParent "$APP" "release/Helself-mac-$BUILD_ARCH-unsigned.zip"
       - uses: actions/upload-artifact@v4
+        if: matrix.platform != 'linux'
         with:
-          name: Helself-mac-${{ matrix.arch }}-unsigned
-          path: release/Helself-mac-${{ matrix.arch }}-unsigned.zip
+          name: Helself-mac-${{ env.BUILD_ARCH }}-unsigned
+          path: release/Helself-mac-${{ env.BUILD_ARCH }}-unsigned.zip
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'linux'
+        with:
+          name: Helself-linux-x64-unsigned
+          path: release/v*/Helself-*.AppImage
           if-no-files-found: error
           retention-days: 14

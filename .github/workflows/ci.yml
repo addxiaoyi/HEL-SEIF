@@ -37,10 +37,6 @@ jobs:
       # installs a mismatched browser build.
       - run: npm ci
 
-      - name: 安装独立登录服务依赖
-        working-directory: services/identity-login
-        run: npm ci --omit=dev --ignore-scripts
-
       - run: npx playwright install chromium --with-deps
 
       - run: npm run typecheck
@@ -69,17 +65,12 @@ jobs:
           node scripts/document-markdown-integration.mjs &&
           node scripts/document-account-extract-integration.mjs &&
           node scripts/wxpusher-ui-integration.mjs &&
-          node scripts/page-scroll-integration.mjs &&
-          node scripts/main-identity-ui-integration.mjs
+          node scripts/page-scroll-integration.mjs
           STATUS=$?
           kill $DEV_PID 2>/dev/null || true
           exit $STATUS
 
       - run: npm test
-
-      - name: 验证独立登录服务与出站代理
-        working-directory: services/identity-login
-        run: npm test
 
       # Building the web bundle catches bundling and route-tree regressions
       # that typecheck alone misses; db:migrate exits early without

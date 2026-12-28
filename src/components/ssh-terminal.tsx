@@ -15,8 +15,17 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { LiveShell, type ShellStatus, type ShellControls, type ShellViewport } from "./live-shell";
+import {
+  lazy,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import type { ShellStatus, ShellControls, ShellViewport } from "./live-shell";
+import { LazyView } from "./lazy-view";
 import { desktop, type NativeTerminalAppearance, type NativeTerminalBounds } from "@/lib/desktop";
 import { useAppStore } from "@/lib/store";
 import { useSettings } from "@/lib/settings";
@@ -26,6 +35,10 @@ import { terminalPalette } from "@/lib/terminal-appearance.mjs";
 import { t } from "@/lib/i18n";
 import { hostBridge } from "@/lib/web-bridge";
 import { Button } from "./ui/button";
+
+const LiveShell = lazy(() =>
+  import("./live-shell").then((module) => ({ default: module.LiveShell })),
+);
 
 const PREVIEW_ID = "__terminal_preview__";
 const PREVIEW_SERVER = {
@@ -390,15 +403,16 @@ function TerminalWorkspace({ server, active }: { server: Server; active: boolean
               onViewport={reportViewport}
             />
           ) : (
-            <LiveShell
-              key={`${server.id}:${revision}`}
-              server={server}
-              palette={palette}
-              preview={preview || !hostBridge()}
-              controls={controls}
-              onStatus={report}
-              onViewport={reportViewport}
-            />
+            <LazyView key={`${server.id}:${revision}`}>
+              <LiveShell
+                server={server}
+                palette={palette}
+                preview={preview || !hostBridge()}
+                controls={controls}
+                onStatus={report}
+                onViewport={reportViewport}
+              />
+            </LazyView>
           )}
         </div>
       </div>

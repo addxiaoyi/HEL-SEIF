@@ -21,7 +21,9 @@ namespace Helself.WindowsShell
                     return 0;
                 }
                 ShortcutOptions options = ShortcutOptions.Parse(args);
+                ShortcutDiagnostic.Mark("shortcut-update starting");
                 ShortcutFiles.Update(options);
+                ShortcutDiagnostic.Mark("shortcut-update completed");
                 Console.WriteLine("Windows shortcut metadata updated: " + options.Shortcut);
                 return 0;
             }
@@ -30,6 +32,16 @@ namespace Helself.WindowsShell
                 Console.Error.WriteLine("Windows shortcut update failed: " + error.Message);
                 return 1;
             }
+        }
+    }
+
+    internal static class ShortcutDiagnostic
+    {
+        internal static void Mark(string stage)
+        {
+            string path = Environment.GetEnvironmentVariable("HELSELF_WINDOWS_SHELL_DIAGNOSTICS");
+            if (String.IsNullOrEmpty(path)) return;
+            File.AppendAllText(path, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " " + stage + Environment.NewLine, new UTF8Encoding(false));
         }
     }
 
@@ -155,15 +167,34 @@ namespace Helself.WindowsShell
                 IShellLinkW link = (IShellLinkW)instance;
                 IPersistFile file = (IPersistFile)instance;
                 // Loading the existing link preserves unrelated launch arguments and description.
-                if (File.Exists(options.Shortcut)) file.Load(options.Shortcut, ReadWrite);
+                if (File.Exists(options.Shortcut))
+                {
+                    ShortcutDiagnostic.Mark("load shortcut started");
+                    file.Load(options.Shortcut, ReadWrite);
+                    ShortcutDiagnostic.Mark("load shortcut completed");
+                }
+                ShortcutDiagnostic.Mark("set shortcut target started");
                 NativeMethods.Check(link.SetPath(options.Target), "set shortcut target");
+                ShortcutDiagnostic.Mark("set shortcut target completed");
+                ShortcutDiagnostic.Mark("set working directory started");
                 NativeMethods.Check(link.SetWorkingDirectory(Path.GetDirectoryName(options.Target)), "set shortcut working directory");
+                ShortcutDiagnostic.Mark("set working directory completed");
+                ShortcutDiagnostic.Mark("set shortcut icon started");
                 NativeMethods.Check(link.SetIconLocation(options.Icon, 0), "set shortcut icon");
+                ShortcutDiagnostic.Mark("set shortcut icon completed");
                 IPropertyStore properties = (IPropertyStore)instance;
+                ShortcutDiagnostic.Mark("set shortcut AppID started");
                 SetProperty(properties, PropertyKey.AppId, PropVariant.String(ShellIdentity.AppId));
+                ShortcutDiagnostic.Mark("set shortcut AppID completed");
+                ShortcutDiagnostic.Mark("set toast activator started");
                 SetProperty(properties, PropertyKey.ToastActivator, PropVariant.Guid(new Guid(ShellIdentity.ToastActivatorClsid)));
+                ShortcutDiagnostic.Mark("set toast activator completed");
+                ShortcutDiagnostic.Mark("commit shortcut identity started");
                 NativeMethods.Check(properties.Commit(), "commit shortcut identity");
+                ShortcutDiagnostic.Mark("commit shortcut identity completed");
+                ShortcutDiagnostic.Mark("save shortcut started");
                 file.Save(options.Shortcut, true);
+                ShortcutDiagnostic.Mark("save shortcut completed");
             }
             finally
             {

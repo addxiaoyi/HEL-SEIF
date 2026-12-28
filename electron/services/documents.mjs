@@ -142,8 +142,21 @@ export function documentSummary(doc) {
 }
 
 const METADATA_LIMIT = 6000;
-const metadataFingerprint = (info) =>
-  [info.mtimeNs, info.size, info.dev, info.ino, info.ctimeNs].join(":");
+const METADATA_SCAN_CONCURRENCY = 32;
+
+function fileVersion({ mtimeNs, size, dev, ino, ctimeNs }) {
+  return { mtimeNs, size, dev, ino, ctimeNs };
+}
+
+function sameFileVersion(file, version) {
+  return (
+    file.mtimeNs === version.mtimeNs &&
+    file.size === version.size &&
+    file.dev === version.dev &&
+    file.ino === version.ino &&
+    file.ctimeNs === version.ctimeNs
+  );
+}
 
 // 冷读只解析 JSON 后提取白名单，不遍历正文、不生成摘要或处理图片。
 function documentMetadata(value, id) {
@@ -186,6 +199,57 @@ export class DocumentsStore {
     if (!/^doc-[a-zA-Z0-9-]{1,80}$/.test(id)) throw new Error("文档标识无效");
     return join(this.#directory, id + ".json");
   }
+  async #readMetadata(name) {
+    const id = name.slice(0, -5);
+    const path = this.#path(id);
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const before = await lstat(path, { bigint: true });
+        // 只扫描普通文档文件，避免跟随文档目录中的符号链接读取其他存储。
+        if (!before.isFile()) {
+          this.#metadata.delete(id);
+          return null;
+        }
+        const cached = this.#metadata.get(id);
+        if (cached && sameFileVersion(before, cached.version)) return cached.value;
+        this.#metadata.delete(id);
+        if (before.size > 64n * 1024n * 1024n) throw new Error("文档文件过大");
+        const raw = await this.#readMetadataFile(path, "utf8");
+        if (raw.length > 16 * 1024 * 1024 + 4096) throw new Error("文档文件过大");
+        const value = documentMetadata(JSON.parse(raw), id);
+        const after = await lstat(path, { bigint: true });
+        if (after.isFile() && sameFileVersion(after, before)) {
+          this.#metadata.set(id, { version: fileVersion(after), value });
+          return value;
+        }
+      }
+      throw new Error("文档正在被外部程序持续修改");
+    } catch (error) {
+      this.#metadata.delete(id);
+      // 文件在枚举后被外部删除时跳过；其他错误不能伪装成完整空目录。
+      if (error.code === "ENOENT") return null;
+      throw new Error("无法读取工作区文档元信息，请检查本机文档文件。", { cause: error });
+    }
+  }
+  async #scanMetadata(names) {
+    const entries = Array(names.length);
+    let cursor = 0;
+    let failed;
+    // 空闲的读取任务继续取下一项。失败时先等已开始的读取结束，再释放保存队列。
+    const scan = async () => {
+      while (!failed && cursor < names.length) {
+        const index = cursor++;
+        try {
+          entries[index] = await this.#readMetadata(names[index]);
+        } catch (error) {
+          failed ??= error;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(names.length, METADATA_SCAN_CONCURRENCY) }, scan));
+    if (failed) throw failed;
+    return entries.filter(Boolean);
+  }
   async list() {
     await this.#queue;
     let names;
@@ -216,48 +280,10 @@ export class DocumentsStore {
       const selected = names.slice(0, this.#metadataLimit);
       const selectedIds = new Set(selected.map((name) => name.slice(0, -5)));
       for (const id of this.#metadata.keys()) if (!selectedIds.has(id)) this.#metadata.delete(id);
-      const documents = [];
-      for (const name of selected) {
-        const id = name.slice(0, -5);
-        const path = this.#path(id);
-        let metadata;
-        try {
-          for (let attempt = 0; attempt < 2; attempt++) {
-            const before = await lstat(path, { bigint: true });
-            // 只扫描普通文档文件，避免跟随文档目录中的符号链接读取其他存储。
-            if (!before.isFile()) {
-              this.#metadata.delete(id);
-              break;
-            }
-            const fingerprint = metadataFingerprint(before);
-            const cached = this.#metadata.get(id);
-            if (cached?.fingerprint === fingerprint) {
-              metadata = cached.value;
-              break;
-            }
-            this.#metadata.delete(id);
-            if (before.size > 64n * 1024n * 1024n) throw new Error("文档文件过大");
-            const raw = await this.#readMetadataFile(path, "utf8");
-            if (raw.length > 16 * 1024 * 1024 + 4096) throw new Error("文档文件过大");
-            const value = documentMetadata(JSON.parse(raw), id);
-            const after = await lstat(path, { bigint: true });
-            if (after.isFile() && metadataFingerprint(after) === fingerprint) {
-              this.#metadata.set(id, { fingerprint, value });
-              metadata = value;
-              break;
-            }
-            if (attempt === 1) throw new Error("文档正在被外部程序持续修改");
-          }
-          if (metadata) documents.push(structuredClone(metadata));
-        } catch (error) {
-          this.#metadata.delete(id);
-          // 文件在枚举后被外部删除时跳过；其他错误不能伪装成完整空目录。
-          if (error.code !== "ENOENT")
-            throw new Error("无法读取工作区文档元信息，请检查本机文档文件。");
-        }
-      }
+      const documents = await this.#scanMetadata(selected);
+      documents.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       return {
-        documents: documents.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+        documents: structuredClone(documents),
         truncated: names.length > selected.length,
       };
     });

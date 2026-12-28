@@ -86,19 +86,23 @@
           <h2>下载与安装</h2>
           <p>Helself 桌面正式版面向 Windows x64，资料默认保存在本机，无需注册账号或安装 Node.js。</p>
           <!-- IF_PUBLISHED -->
-          <p><a href="./#download">下载 Helself v{{VERSION}}</a>，按设备和网络情况选择版本。</p>
+          <p>在<a href="./#download">官方下载区</a>选择 Helself v{{VERSION}} 的安装器或便携版，也可以直接查看<a href="{{RELEASE_URL}}">同版发布说明与附件</a>。</p>
           <ul class="guide-steps">
             <li><strong>在线安装器</strong>：体积小，运行后需要访问 GitHub 下载同版完整程序。</li>
             <li><strong>离线安装包</strong>：提前下载完整程序，目标设备安装时无需访问 GitHub。</li>
             <li><strong>便携版</strong>：解压即用，资料保存在程序旁的 <code>data</code> 文件夹。</li>
           </ul>
-          <p>运行安装器前，请对照<a href="{{CHECKSUM_URL}}">同版 SHA256 校验文件</a>核对下载的文件。若该版本提供 Windows 签名记录，可在<a href="./#download">下载区</a>查看。macOS 未签名测试包见<a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/MAC-BUILD.md">macOS 说明</a>。</p>
+          <p>运行安装器前，请对照<a href="{{CHECKSUM_URL}}">同版 SHA256 校验文件</a>核对下载的文件，并查看该版本的签名记录（如有）或发布说明。Windows 可能提示未知发布者，确认来源和签名状态后再决定是否运行。</p>
+          <!-- IF_SIGNATURES -->
+          <p><a href="{{SIGNATURES_URL}}">查看 Helself v{{VERSION}} 的 Windows 签名记录</a></p>
+          <!-- END_IF_SIGNATURES -->
+          <p>macOS 未签名测试包见<a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/MAC-BUILD.md">macOS 说明</a>。</p>
           <h3>已安装的用户如何升级</h3>
           <p>升级前可先创建一份<a href="#backup">加密备份</a>。</p>
           <ol class="guide-steps">
             <li><strong>支持应用内更新的安装版</strong>：打开「设置 → 关于 → 软件更新」，下载后选择「重启并安装」。升级会沿用已有资料目录。</li>
             <li><strong>便携版</strong>：退出应用，解压新版替换程序文件，保留原 <code>data</code> 文件夹。</li>
-            <li><strong>从 1.17.3 迁移</strong>：按<a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/WINDOWS-HISTORICAL-UPGRADE.md">Windows 历史版本迁移指南</a>核对安装登记，避免旧程序和自启项留存。</li>
+            <li><strong>从 Windows 1.17.3 迁移</strong>：按<a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/WINDOWS-HISTORICAL-UPGRADE.md">历史版本迁移指南</a>保留资料并卸载旧版，再安装到原目录。</li>
           </ol>
           <!-- END_IF_PUBLISHED -->
           <!-- IF_UNPUBLISHED -->

@@ -1,10 +1,29 @@
 name: Windows 安装验收（不发布）
 on:
   workflow_dispatch:
+    inputs:
+      public_update_from:
+        description: 公开应用内更新的起始标签（例如 v1.17.14）。留空时执行常规安装验收。
+        default: ""
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
+  public-update:
+    if: inputs.public_update_from != ''
+    uses: ./.github/workflows/windows-app-update.yml
+    with:
+      base_tag: ${{ inputs.public_update_from }}
+      public_feed: true
+  candidate-update:
+    if: inputs.public_update_from == '' && github.ref == 'refs/heads/codex/complete-quality-and-installation'
+    uses: ./.github/workflows/windows-app-update.yml
+    with:
+      base_tag: v1.17.15
+      public_feed: false
   validate:
+    if: inputs.public_update_from == '' && github.ref != 'refs/heads/codex/complete-quality-and-installation'
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
@@ -28,6 +47,7 @@ jobs:
       - run: npm run i18n:check
       - run: npm run terminal:build
       - run: npm run windows-shell:build
+      - run: node scripts/updater-engine-integration.mjs
       - run: npm run desktop:dist -- --win --x64 --publish never
       - run: npm run desktop:online
       - name: 验证安装、启动、覆盖升级和卸载

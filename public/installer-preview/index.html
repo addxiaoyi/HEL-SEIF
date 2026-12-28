@@ -3,207 +3,231 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Helself · 安装体验预览</title>
+    <title>Helself 安装程序预览</title>
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./preview.mjs"></script>
   </head>
   <body>
-    <header class="review-bar">
-      <div><strong>Helself安装体验</strong><span>交互设计预览 · 不下载、不修改系统</span></div>
-      <label
-        >体验场景
-        <select id="scenario">
+    <main>
+      <header class="preview-tools">
+        <div>
+          <h1>安装程序预览</h1>
+          <p>此预览不会下载文件或修改系统。</p>
+        </div>
+        <label for="scenario">模拟场景</label>
+        <select id="scenario" aria-label="模拟场景">
           <option value="normal">正常安装</option>
           <option value="no-drive">没有 D 盘</option>
           <option value="offline">下载中断</option>
-        </select></label
-      >
-    </header>
-    <main>
-      <div class="window" aria-label="Helself安装程序预览">
+        </select>
+      </header>
+
+      <div class="window" aria-label="Helself 安装程序预览">
         <header class="titlebar">
-          <div><img src="/brand/helself.svg" alt="" />Helself安装程序</div>
+          <span>Helself 安装程序</span>
           <button class="icon-button" id="close" aria-label="退出安装预览">×</button>
         </header>
-        <div class="layout">
-          <aside class="story">
-            <div class="brand">
-              <img src="/brand/helself.svg" alt="Helself标志" />
-              <div>Helself<span>个人数字资产指挥台</span></div>
+
+        <aside class="workflow" aria-label="安装步骤">
+          <div class="brand"><img src="/brand/helself.svg" alt="" />Helself</div>
+          <ol class="workflow-steps">
+            <li aria-current="step"><span class="step-number" aria-hidden="true">1</span>设置</li>
+            <li><span class="step-number" aria-hidden="true">2</span>安装</li>
+            <li><span class="step-number" aria-hidden="true">3</span>完成</li>
+          </ol>
+          <span class="platform">Windows x64</span>
+        </aside>
+
+        <section id="setup" class="page" aria-labelledby="setup-heading">
+          <div class="page-content">
+            <div class="page-heading">
+              <h2 id="setup-heading">安装 Helself</h2>
+              <p class="intro">安装文件将从 GitHub 下载。</p>
             </div>
-            <div class="story-copy">
-              <p class="eyebrow">给数字生活，一处安放。</p>
-              <h1>从这里，<br />连接你的世界。</h1>
-              <p>文档、账号与数字资产，<br />在你的工作空间相遇。</p>
+
+            <div class="settings-panel">
+              <div class="directory-section">
+                <label class="field-label" for="directory">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M1.5 4h4l1.8 1.8h7.2v6.7h-13z" />
+                  </svg>
+                  安装位置
+                </label>
+                <div class="directory-row">
+                  <input
+                    id="directory"
+                    value="D:\Apps\Helself"
+                    spellcheck="false"
+                    aria-describedby="path-hint path-error"
+                  />
+                  <button class="secondary" id="browse">浏览…</button>
+                </div>
+                <p class="hint" id="path-hint">个人资料保存在独立的数据目录。</p>
+                <p class="error" id="path-error" role="alert" hidden></p>
+              </div>
+
+              <div class="settings-options">
+                <div class="option-section">
+                  <fieldset class="choices" aria-describedby="permission-text">
+                    <legend class="field-label">
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <circle cx="8" cy="5" r="2.3" />
+                        <path d="M3.3 13v-1.1A3.9 3.9 0 0 1 7.2 8h1.6a3.9 3.9 0 0 1 3.9 3.9V13" />
+                      </svg>
+                      安装范围
+                    </legend>
+                    <label
+                      ><input type="radio" name="scope" value="user" checked />仅当前用户</label
+                    >
+                    <label><input type="radio" name="scope" value="all" />此电脑的所有用户</label>
+                  </fieldset>
+                  <p class="hint" id="permission-text">请选择当前账户有写入权限的目录。</p>
+                </div>
+                <div class="option-section">
+                  <fieldset class="choices">
+                    <legend class="field-label">
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <rect x="1.7" y="2.8" width="12.6" height="8" rx="1" />
+                        <path d="M8 11v2.3m-2.6.1h5.2" />
+                      </svg>
+                      快捷方式与启动
+                    </legend>
+                    <label><input type="checkbox" id="desktop" checked />创建桌面快捷方式</label>
+                    <label><input type="checkbox" id="startup" />登录 Windows 后启动 Helself</label>
+                  </fieldset>
+                </div>
+              </div>
             </div>
-            <div class="island" aria-hidden="true">
-              <div class="orbit orbit-one"></div>
-              <div class="orbit orbit-two"></div>
-              <div class="satellite document"><span class="paper-lines"></span><b>文档</b></div>
-              <div class="satellite account"><span class="person"></span><b>账号</b></div>
-              <div class="satellite server"><span class="server-lines"></span><b>主机</b></div>
-              <div class="home-island"><img src="/brand/helself.svg" alt="" /></div>
-              <div class="island-caption">让零散的日常，慢慢有序。</div>
+          </div>
+          <footer class="actions">
+            <div class="action-content">
+              <button class="secondary" id="exit">取消</button>
+              <button class="primary" id="start">开始安装</button>
             </div>
-            <div class="story-footer">
-              <span class="local-dot"></span> 资料由你掌握 <span>开源 · 本地优先</span>
+          </footer>
+        </section>
+
+        <section id="install" class="page" aria-labelledby="install-heading" hidden>
+          <div class="page-content">
+            <div class="page-heading status-heading">
+              <span class="status-mark downloading" aria-hidden="true"></span>
+              <div>
+                <h2 id="install-heading">正在安装 Helself</h2>
+                <p class="intro" id="install-subtitle">请保持此窗口打开。</p>
+              </div>
             </div>
-          </aside>
-          <section class="content">
-            <nav class="steps" aria-label="安装步骤">
-              <span data-step="setup" aria-current="step"><i>1</i>安装偏好</span
-              ><span data-step="install"><i>2</i>准备空间</span
-              ><span data-step="done"><i>3</i>开启Helself</span>
-            </nav>
-            <div id="setup" class="page">
-              <div class="page-heading">
-                <h2>为Helself选一个位置</h2>
-                <p>几项简单设置，然后就可以开始了。</p>
-              </div>
-              <label class="field-label" for="directory">安装目录</label>
-              <div class="directory-row">
-                <input
-                  id="directory"
-                  value="D:\Apps\Helself"
-                  spellcheck="false"
-                  aria-describedby="path-hint path-error"
-                /><button class="secondary" id="browse">更改</button>
-              </div>
-              <p class="hint" id="path-hint">优先使用 D 盘，程序资料与安装目录分别保存。</p>
-              <p class="error" id="path-error" role="alert" hidden></p>
-              <fieldset class="scope">
-                <legend>安装范围</legend>
-                <label><input type="radio" name="scope" value="user" checked />仅当前用户</label
-                ><label><input type="radio" name="scope" value="all" />这台电脑的所有用户</label>
-              </fieldset>
-              <div class="preferences">
-                <label
-                  ><input type="checkbox" id="desktop" checked /><span
-                    >创建桌面快捷方式<small>在桌面快速找到Helself</small></span
-                  ></label
-                ><label
-                  ><input type="checkbox" id="startup" /><span
-                    >登录 Windows 后启动Helself<small>按需开启，随时可以关闭</small></span
-                  ></label
-                >
-              </div>
-              <div class="permission">
-                <span class="shield">✓</span>
-                <p id="permission-text">
-                  仅为当前用户安装。正式安装时将检测目录写入权限，必要时再申请管理员授权。
-                </p>
-              </div>
-              <footer class="actions">
-                <button class="primary" id="start">开始安装 <span>→</span></button>
-                <p>
-                  继续即表示接受 <a href="/LICENSE" target="_blank" rel="noopener">MIT 开源许可</a>
-                </p>
-              </footer>
-            </div>
-            <div id="install" class="page" hidden>
-              <div class="page-heading">
-                <h2 id="install-heading">正在准备你的Helself</h2>
-                <p id="install-subtitle">把需要的东西放好，很快就能见面。</p>
-              </div>
-              <div class="progress-hero">
-                <span id="progress-number">0</span><span>%</span>
-                <div id="stage-label">下载程序</div>
+            <div class="progress-panel">
+              <div class="progress-meta">
+                <span id="stage-label">下载安装包</span>
+                <span class="progress-value"><span id="progress-number">0</span>%</span>
               </div>
               <div
                 class="progress-track"
                 role="progressbar"
-                aria-label="安装进度"
+                aria-label="下载安装包"
                 aria-valuemin="0"
                 aria-valuemax="100"
                 aria-valuenow="0"
               >
                 <div id="progress-fill"></div>
               </div>
-              <div class="progress-meta">
-                <span id="progress-detail">连接下载源</span><span>演示进度</span>
-              </div>
-              <ol class="tasks">
-                <li id="task-download">
-                  <i></i>
-                  <div>下载程序<small>获取完整安装文件</small></div>
-                  <span>等待中</span>
-                </li>
-                <li id="task-verify">
-                  <i></i>
-                  <div>校验文件<small>检查安装文件完整性</small></div>
-                  <span>等待中</span>
-                </li>
+              <p class="hint" id="progress-detail">正在连接下载源</p>
+              <ol class="tasks" aria-label="安装进度">
+                <li id="task-download">下载安装包 <span>等待中</span></li>
+                <li id="task-verify">校验文件 <span>等待中</span></li>
                 <li id="task-install">
-                  <i></i>
-                  <div>安装并创建入口<small id="target-path">D:\Apps\Helself</small></div>
+                  <div>安装程序<small id="target-path"></small></div>
                   <span>等待中</span>
                 </li>
               </ol>
-              <p id="install-error" class="error" role="alert" hidden>
-                连接已中断。检查网络后重试，已选的安装偏好会保留。
-              </p>
-              <footer class="progress-actions">
-                <button id="pause" class="secondary">暂停</button
-                ><button id="retry" class="primary" hidden>重试下载</button
-                ><button id="cancel" class="text-button">取消安装</button>
-              </footer>
             </div>
-            <div id="done" class="page" hidden>
-              <div class="success-symbol">✓</div>
-              <div class="page-heading">
-                <h2>一切就绪，欢迎使用Helself。</h2>
-                <p>你的数字生活，现在有了一处安放。</p>
+            <p id="install-error" class="error" role="alert" hidden>
+              连接已中断。检查网络后重试，安装设置会保留。
+            </p>
+          </div>
+          <footer class="actions">
+            <div class="action-content">
+              <button id="cancel" class="secondary">取消安装</button>
+              <button id="pause" class="secondary">暂停</button>
+              <button id="retry" class="primary" hidden>重试下载</button>
+            </div>
+          </footer>
+        </section>
+
+        <section id="done" class="page" aria-labelledby="done-heading" hidden>
+          <div class="page-content">
+            <div class="page-heading status-heading">
+              <span class="status-mark finished" aria-hidden="true"></span>
+              <h2 id="done-heading">安装完成</h2>
+            </div>
+            <dl class="receipt">
+              <div>
+                <dt>安装位置</dt>
+                <dd id="result-path"></dd>
               </div>
-              <div class="receipt">
-                <p>安装位置<strong id="result-path"></strong></p>
-                <p>安装范围<strong id="result-scope"></strong></p>
-                <p>桌面快捷方式<strong id="result-desktop"></strong></p>
-                <p>开机自启<strong id="result-startup"></strong></p>
+              <div>
+                <dt>安装范围</dt>
+                <dd id="result-scope"></dd>
               </div>
-              <footer class="actions">
-                <button class="primary" id="launch">开启Helself <span>↗</span></button
-                ><button class="text-button" id="restart">重新体验</button>
-                <p>这是设计预览，尚未安装任何程序。</p>
-              </footer>
+              <div>
+                <dt>桌面快捷方式</dt>
+                <dd id="result-desktop"></dd>
+              </div>
+              <div>
+                <dt>登录后启动</dt>
+                <dd id="result-startup"></dd>
+              </div>
+            </dl>
+          </div>
+          <footer class="actions">
+            <div class="action-content">
+              <button class="secondary" id="restart">重新体验</button>
+              <button class="primary" id="launch">打开 Helself</button>
             </div>
-            <div class="content-footer">
-              <span>Windows 安装体验</span><span>在线引导器概念版</span>
-            </div>
-          </section>
-        </div>
+          </footer>
+        </section>
       </div>
-      <div class="review-caption">
-        <p>
-          <strong>小小的开始，完整的体验。</strong> 在线引导器目标为几
-          MB；完整程序另行下载，实际体积以构建结果为准。
-        </p>
-        <button class="text-button" id="skip">直接看完成页</button>
+
+      <div class="preview-shortcut">
+        <button class="text-button" id="skip">预览完成页</button>
       </div>
     </main>
-    <dialog id="path-dialog">
+
+    <dialog id="path-dialog" aria-labelledby="path-dialog-heading">
       <form method="dialog">
-        <h2>更改安装位置</h2>
-        <p>预览中可输入路径；正式安装器将打开系统文件夹选择器。</p>
-        <label class="field-label" for="custom-path">文件夹路径</label
-        ><input id="custom-path" spellcheck="false" />
+        <h2 id="path-dialog-heading">选择安装位置</h2>
+        <label class="field-label" for="custom-path">文件夹路径</label>
+        <input id="custom-path" spellcheck="false" />
         <div class="dialog-actions">
-          <button class="secondary" value="cancel">返回</button
-          ><button class="primary" value="save">使用此位置</button>
+          <button class="secondary" value="cancel">返回</button>
+          <button class="primary" value="save">使用此位置</button>
         </div>
       </form>
     </dialog>
-    <dialog id="cancel-dialog">
-      <h2>退出这次安装？</h2>
-      <p>预览不会改动电脑。正式安装时会先停止下载，并清理本次安装的临时文件。</p>
+    <dialog id="cancel-dialog" aria-labelledby="cancel-dialog-heading">
+      <h2 id="cancel-dialog-heading">退出这次安装？</h2>
+      <p>退出后会返回安装设置。</p>
       <div class="dialog-actions">
-        <button class="secondary" id="keep">继续体验</button
-        ><button class="primary" id="confirm-cancel">退出安装</button>
+        <button class="secondary" id="keep">返回</button>
+        <button class="primary" id="confirm-cancel">退出安装</button>
       </div>
     </dialog>
-    <dialog id="launch-dialog">
-      <h2>安装体验到这里就结束了</h2>
-      <p>正式版会打开Helself。这份预览不会下载、安装或启动实际程序。</p>
-      <form method="dialog"><button class="primary">知道了</button></form>
+    <dialog id="launch-dialog" aria-labelledby="launch-dialog-heading">
+      <h2 id="launch-dialog-heading">预览已完成</h2>
+      <p>正式安装后，此按钮会打开 Helself。</p>
+      <form method="dialog" class="dialog-actions"><button class="primary">知道了</button></form>
     </dialog>
   </body>
 </html>
