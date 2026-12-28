@@ -6,7 +6,11 @@ on:
       tag:
         description: 要验收的公开正式版标签
         required: true
-        default: v1.17.13
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
         type: string
 
 permissions:
@@ -18,16 +22,79 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: 从 GitHub Release 下载并验收公开在线安装器
+        with:
+          persist-credentials: false
+      - name: 使用一次性标准用户验收公开在线安装器
         shell: pwsh
         env:
-          HELSELF_PUBLIC_QA_LOG: ${{ runner.temp }}/helself-public-online-qa.log
-        run: ./scripts/windows-public-installer-qa.ps1 -Tag '${{ inputs.tag }}'
+          HELSELF_PUBLIC_QA_TAG: ${{ inputs.tag }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repository = 'addxiaoyi/HEL-SEIF'
+          $tag = $env:HELSELF_PUBLIC_QA_TAG
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid stable release tag.' }
+          $headers = @{ Accept = 'application/vnd.github+json'; 'User-Agent' = 'Helself-public-installer-qa'; Authorization = 'Bearer ' + $env:GITHUB_TOKEN }
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/releases/tags/$tag" -Headers $headers
+          if ($release.draft -or $release.prerelease -or $release.tag_name -ne $tag) { throw 'Release must be public and stable.' }
+          $version = $tag.TrimStart('v')
+          $assetName = "Helself-$version-online-setup.exe"
+          $asset = @($release.assets | Where-Object name -eq $assetName)
+          if ($asset.Count -ne 1) { throw "Expected one public asset named $assetName." }
+
+          $qaUser = 'helself-public-qa'
+          $qaPassword = ConvertTo-SecureString (([Guid]::NewGuid().ToString('N')) + 'Aa1!') -AsPlainText -Force
+          $qaRoot = Join-Path ([Environment]::GetFolderPath('CommonDocuments')) ('helself-public-qa-' + [Guid]::NewGuid().ToString('N'))
+          $artifactRoot = Join-Path $env:RUNNER_TEMP 'helself-public-qa-evidence'
+          $artifactLog = Join-Path $artifactRoot 'helself-public-online-qa.log'
+          $stdoutLog = Join-Path $artifactRoot 'helself-public-online-qa.stdout.log'
+          $stderrLog = Join-Path $artifactRoot 'helself-public-online-qa.stderr.log'
+          $previousRunnerTemp = $env:RUNNER_TEMP
+          $logPath = $null
+          $child = $null
+          try {
+            if (Get-LocalUser -Name $qaUser -ErrorAction SilentlyContinue) { Remove-LocalUser -Name $qaUser -ErrorAction Stop }
+            New-LocalUser -Name $qaUser -Password $qaPassword -AccountNeverExpires -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
+            New-Item -ItemType Directory -Path $qaRoot -Force | Out-Null
+            New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
+            $acl = Get-Acl -LiteralPath $qaRoot
+            $rule = New-Object System.Security.AccessControl.FileSystemAccessRule("$env:COMPUTERNAME\\$qaUser", 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+            $acl.AddAccessRule($rule)
+            Set-Acl -LiteralPath $qaRoot -AclObject $acl
+            $logPath = Join-Path $qaRoot 'helself-public-online-qa.log'
+            $script = (Resolve-Path -LiteralPath 'scripts/windows-public-installer-qa.ps1').Path
+            $pwsh = (Get-Command pwsh).Source
+            $credential = [pscredential]::new("$env:COMPUTERNAME\\$qaUser", $qaPassword)
+            $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-Tag', $tag, '-AssetUrl', $asset[0].browser_download_url, '-ExpectedSize', [string]$asset[0].size, '-LogPath', $logPath)
+            $env:RUNNER_TEMP = $qaRoot
+            $child = Start-Process -FilePath $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory (Get-Location).Path -ArgumentList $arguments -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru -Wait
+          } finally {
+            $env:RUNNER_TEMP = $previousRunnerTemp
+            New-Item -ItemType Directory -Path $artifactRoot -Force | Out-Null
+            if (Test-Path -LiteralPath $logPath -PathType Leaf) { Copy-Item -LiteralPath $logPath -Destination $artifactLog -Force }
+            Remove-LocalUser -Name $qaUser -ErrorAction SilentlyContinue
+            for ($attempt = 0; $attempt -lt 5; $attempt++) {
+              $profile = Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object LocalPath -eq (Join-Path $env:SystemDrive "Users\\$qaUser")
+              if (-not $profile) { break }
+              $profile | Remove-CimInstance -ErrorAction SilentlyContinue
+              Start-Sleep -Seconds 1
+            }
+            Remove-Item -LiteralPath $qaRoot -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          if ($null -eq $child) { throw 'The standard-user PowerShell process did not start.' }
+          if ($child.ExitCode -ne 0) { throw "Public installer QA failed under the standard user with exit code $($child.ExitCode)." }
       - name: 保存公开安装器验收日志
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: windows-public-online-installer-${{ inputs.tag }}
-          path: ${{ runner.temp }}/helself-public-online-qa.log
+          path: |
+            ${{ runner.temp }}/helself-public-qa-evidence/helself-public-online-qa.log
+            ${{ runner.temp }}/helself-public-qa-evidence/helself-public-online-qa.stdout.log
+            ${{ runner.temp }}/helself-public-qa-evidence/helself-public-online-qa.stderr.log
           if-no-files-found: warn
           retention-days: 14
+      - name: 清理标准用户验收目录
+        if: always()
+        shell: pwsh
+        run: Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'helself-public-qa-evidence') -Recurse -Force -ErrorAction SilentlyContinue

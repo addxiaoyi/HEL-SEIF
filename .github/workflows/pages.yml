@@ -5,7 +5,7 @@ on:
     paths: ["site/**", "scripts/build-site*", ".github/workflows/pages.yml"]
   release:
     types: [published, edited, deleted, unpublished]
-  # GITHUB_TOKEN 创建的 Release 不会再次触发 release 事件；等待正式版流水线成功。
+  # GITHUB_TOKEN 创建的 Release 不会再次触发 release 事件。
   workflow_run:
     workflows: ["Windows 正式版"]
     types: [completed]
@@ -17,7 +17,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
+    # 发布后的任务失败、取消或超时时，仍以实际公开的正式版为准。
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -36,13 +37,19 @@ jobs:
       - name: 验证发布信息渲染
         run: node --test scripts/build-site.test.mjs
       - name: 同步正式版信息与下载入口
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/addxiaoyi/HEL-SEIF/releases --paginate --slurp > "$RUNNER_TEMP/helself-releases.json"
-          jq 'map(.[]) | map(select(.draft == false and .prerelease == false)) | sort_by(.published_at) | reverse | .[0] // null' \
-            "$RUNNER_TEMP/helself-releases.json" > "$RUNNER_TEMP/helself-release.json"
-          node scripts/build-site.mjs "$RUNNER_TEMP/helself-release.json" "$RUNNER_TEMP/helself-site"
+          release="$RUNNER_TEMP/helself-release.json"
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --slurp |
+            jq '[.[][] | select(.draft == false and .prerelease == false)] | length')
+          if [[ "$published" == 0 ]]; then
+            echo null > "$release"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$release"
+          fi
+          node scripts/build-site.mjs "$release" "$RUNNER_TEMP/helself-site"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

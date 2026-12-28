@@ -84,22 +84,21 @@
 
         <section id="install" class="guide-section">
           <h2>下载与安装</h2>
-          <p>Helself是 Windows 桌面应用，资料默认保存在本机，无需注册账号。</p>
+          <p>Helself 桌面正式版面向 Windows x64，资料默认保存在本机，无需注册账号或安装 Node.js。</p>
           <!-- IF_PUBLISHED -->
-          <div class="guide-cards">
-            <a class="guide-card" href="{{INSTALLER_URL}}"
-              ><strong>安装版（推荐）</strong
-              ><span>下载 <code>Helself-{{VERSION}}-setup.exe</code>，运行后选择安装位置。之后可以在「设置 → 关于Helself」直接检查更新并重启安装。</span></a
-            >
-            <a class="guide-card" href="{{PORTABLE_URL}}"
-              ><strong>便携版</strong
-              ><span>下载 <code>portable-x64.zip</code> 解压即用，资料保存在程序旁的 <code>data</code> 文件夹，适合放在 U 盘或不想安装的电脑上。</span></a
-            >
-          </div>
+          <p><a href="./#download">下载 Helself v{{VERSION}}</a>，按设备和网络情况选择版本。</p>
+          <ul class="guide-steps">
+            <li><strong>在线安装器</strong>：体积小，运行后需要访问 GitHub 下载同版完整程序。</li>
+            <li><strong>离线安装包</strong>：提前下载完整程序，目标设备安装时无需访问 GitHub。</li>
+            <li><strong>便携版</strong>：解压即用，资料保存在程序旁的 <code>data</code> 文件夹。</li>
+          </ul>
+          <p>运行安装器前，请对照<a href="{{CHECKSUM_URL}}">同版 SHA256 校验文件</a>核对下载的文件。若该版本提供 Windows 签名记录，可在<a href="./#download">下载区</a>查看。macOS 未签名测试包见<a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/MAC-BUILD.md">macOS 说明</a>。</p>
+          <h3>已安装的用户如何升级</h3>
+          <p>升级前可先创建一份<a href="#backup">加密备份</a>。</p>
           <ol class="guide-steps">
-            <li>安装包目前没有代码签名，Windows 可能弹出提示。请只从 GitHub Releases 下载，并对照 <a href="{{CHECKSUM_URL}}">SHA256 校验文件</a>。</li>
-            <li>升级时直接覆盖安装，资产、文档与密钥库都会保留；升级前建议先做一次加密备份（见<a href="#backup">备份</a>）。</li>
-            <li>不需要安装 Node.js 或其他运行环境。macOS 目前只提供未签名的测试包，见 <a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/MAC-BUILD.md">macOS 说明</a>。</li>
+            <li><strong>支持应用内更新的安装版</strong>：打开「设置 → 关于 → 软件更新」，下载后选择「重启并安装」。升级会沿用已有资料目录。</li>
+            <li><strong>便携版</strong>：退出应用，解压新版替换程序文件，保留原 <code>data</code> 文件夹。</li>
+            <li><strong>从 1.17.3 迁移</strong>：按<a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/WINDOWS-HISTORICAL-UPGRADE.md">Windows 历史版本迁移指南</a>核对安装登记，避免旧程序和自启项留存。</li>
           </ol>
           <!-- END_IF_PUBLISHED -->
           <!-- IF_UNPUBLISHED -->
@@ -111,8 +110,7 @@
           <h2>首次使用</h2>
           <ol class="guide-steps">
             <li><strong>工作区名称</strong>：显示在左下角，可以随时在「个人资料」里修改。</li>
-            <li><strong>主密码</strong>：10 至 256 位，用来加密密钥库里的密码、API Key 和 SSH 凭据。主密码<em>无法找回</em>，请妥善保管。</li>
-            <li><strong>Linux.do 登录（可选）</strong>：只用于绑定主身份和同步昵称、头像，不上传本机资产，也不能代替主密码。</li>
+            <li><strong>主密码</strong>：10 至 256 位，用来保护密钥库里的网站密码、SSH 凭据等资料。主密码<em>无法找回</em>，请妥善保管。</li>
             <li>进入后，首页的<strong>「快速开始」</strong>列出五步：添加第一项资产、记录费用与续费日、写一篇运维文档、关联两项资产、用标签分组。每完成一步会自动打勾；不需要时点「不再显示」。</li>
           </ol>
           <p class="guide-tip">不确定从哪里开始？按 <kbd>Ctrl</kbd> <kbd>K</kbd> 搜「模板」，从一个常用订阅开始，续费日历和每月支出马上就有内容。</p>
@@ -376,7 +374,7 @@
     </div>
 
     <footer class="wrap site-footer">
-      <span>Helself · Made by addxiaoyi · MIT</span
+      <span>Helself · MIT</span
       ><a href="./">产品主页</a
       ><a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/USER-GUIDE.md">完整使用教程 ↗</a
       ><a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/CHANGELOG.md">更新日志 ↗</a>

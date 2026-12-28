@@ -8,7 +8,7 @@
 # 只想让自己的 IP / VPN 访问：加上 HELSELF_ALLOWED_NETS（见 docs/WEB.md「安全加固」）。
 services:
   helself:
-    image: ghcr.io/addxiaoyi/helself-web:latest
+    image: ghcr.io/addxiaoyi/helself-web:${HELSELF_WEB_VERSION:-latest}
     container_name: helself
     restart: unless-stopped
     # 不发布端口：只有同一个 Docker 网络里的 Caddy 能访问。

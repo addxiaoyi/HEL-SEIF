@@ -38,6 +38,9 @@ export function releaseDetails(release) {
     : null;
   const extension = asset(`${brand}-${version}-browser-extension.zip`);
   const checksum = asset("SHA256SUMS.txt");
+  const signatures = release.assets?.some((item) => item.name === "WINDOWS-SIGNATURES.json")
+    ? asset("WINDOWS-SIGNATURES.json")
+    : null;
   // 便携版自 1.7.4 起提供；旧版本没有时退回到 Release 页面。
   const portable = release.assets?.some(
     (item) => item.name === `${brand}-${version}-portable-x64.zip`,
@@ -70,6 +73,7 @@ export function releaseDetails(release) {
       : "此版本尚未提供，请先使用离线安装包",
     EXTENSION_URL: extension.browser_download_url,
     CHECKSUM_URL: checksum.browser_download_url,
+    SIGNATURES_URL: signatures?.browser_download_url ?? null,
     PORTABLE_URL: portable?.browser_download_url ?? releaseUrl,
     PORTABLE_SIZE: portable ? `${Math.round(portable.size / 1_000_000)} MB` : "解压即用",
   };
@@ -102,7 +106,11 @@ export function renderSite(template, values) {
       return values.PUBLISHED === (condition === "PUBLISHED") ? content : "";
     },
   );
-  return sections.replace(/\{\{([A-Z_]+)\}\}/g, (_, key) => {
+  const withSignatures = sections.replace(
+    /<!-- IF_SIGNATURES -->([\s\S]*?)<!-- END_IF_SIGNATURES -->/g,
+    (_, content) => (values.SIGNATURES_URL ? content : ""),
+  );
+  return withSignatures.replace(/\{\{([A-Z_]+)\}\}/g, (_, key) => {
     if (!Object.hasOwn(values, key)) throw new Error(`Unknown site template field: ${key}`);
     return escape(values[key]);
   });
