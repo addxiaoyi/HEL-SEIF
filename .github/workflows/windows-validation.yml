@@ -1,10 +1,23 @@
 name: Windows 安装验收（不发布）
 on:
   workflow_dispatch:
+    inputs:
+      public_update_from:
+        description: 公开应用内更新的起始标签（例如 v1.17.14）。留空时执行常规安装验收。
+        default: ""
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
+  public-update:
+    if: inputs.public_update_from != ''
+    uses: ./.github/workflows/windows-app-update.yml
+    with:
+      base_tag: ${{ inputs.public_update_from }}
+      public_feed: true
   validate:
+    if: inputs.public_update_from == ''
     runs-on: windows-latest
     timeout-minutes: 35
     steps:

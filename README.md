@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://addxiaoyi.github.io/HEL-SEIF/">产品主页</a> ·
-  <a href="https://github.com/addxiaoyi/HEL-SEIF/releases">版本发布（1.17.14）</a> ·
+  <a href="https://github.com/addxiaoyi/HEL-SEIF/releases">版本发布（1.17.15）</a> ·
   <a href="docs/USER-GUIDE.md">使用教程</a> ·
   <a href="docs/SECURITY.md">安全与备份</a> ·
   <a href="CHANGELOG.md">更新日志</a>
@@ -29,7 +29,7 @@
 
 [社区友链 · LINUX DO](https://linux.do/) · 真诚、友善、团结、专业。
 
-## 1.17.14 已公开发布与验收
+## 1.17.14 历史发布验收
 
 2026-12-26：v1.17.14 已在 GitHub Releases 公开。正式流水线已完成 Windows x64 构建、安装、首次启动、覆盖升级、卸载清理和附件上传，产品主页已显示 1.17.14。本机 Windows x64 已从公开 Release 下载在线引导器和离线载荷，完成安装、首次启动和卸载；隔离目录、自启项、注册表登记、快捷方式与进程清理均通过复查。托管 runner #51937204949 下载并验证离线载荷后，30 分钟内仍停留在 NSIS“正在写入程序”，没有托管首次启动或卸载通过证据。公开附件与官网链接的随后复查已通过。受信 Authenticode 证书、真实服务隔离配置和 Mac/Linux 设备仍待准备。
 
@@ -43,11 +43,13 @@
 
 2026-12-26 本地类型检查、lint、桌面构建和网页版构建均通过。10,000 篇文档的 60 分钟持续采样已完成，发现单次最长列表读取 10.28 秒，详见 [1.17.14 说明](docs/releases/v1.17.14.md)。本机公开在线安装器复验通过并完成卸载残留检查。公开附件、更新元数据和官网链接的再次检查已全部通过。监控工作流仍未进入 main，六小时自动检查尚未部署。详细状态见 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 与 [本轮验收记录](docs/QA-2026-11-19.md)。
 
-## 1.17.15 候选重建
+## 1.17.15 已公开发布与发布后验证
 
-2026-12-27：1.17.15 候选源码已完成 Windows x64 离线安装包、在线引导器、便携版和浏览器扩展构建。桌面和网页版入口分别为 464.39 kB 与 464.34 kB，类型检查、lint、更新引擎恢复回归、打包程序 smoke、资料重启保留和在线引导器原生 26 项断言均通过。更新器现在会把 /D=安装目录保持在 NSIS 参数末尾，应用内更新的安装目录与 --package-file 参数可以同时生效。
+2026-12-27：v1.17.15 已成为最新正式版，[GitHub Release](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.15) 与产品首页显示正常。正式附件共 8 项，离线安装包 116,336,420 字节，在线引导器 61,952 字节，便携版 165,446,788 字节。托管 Windows runner 通过公开在线安装器验收 [#52087808415](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52087808415)，在隔离标准用户下从 Release 取得在线引导器和公开离线载荷，完成安装和首次启动并清理验收安装。桌面更新恢复回归覆盖中断、完整性失败、目录权限恢复、安装器启动重试、重启后续传缓存和阻止降级。另以 30,000 篇文档进行 60 分钟长测，最终结果及逐项验证范围见 [v1.17.15 发布说明](docs/releases/v1.17.15.md)。
 
-当前公开版本仍是 1.17.14。1.17.15 的正式 Release、公开附件、公开在线安装器链路和公开更新源验收将在 GitHub 托管 Windows runner 上完成后再更新本页。签名证书、真实模型、邮箱、云端探针以及维护者 macOS/Linux 设备仍待配置。
+发布监控脚本复核了八项附件响应长度、`latest.yml` 中的版本和正式安装包，以及首页与使用教程的 Release 链接。1.17.15 附件为未签名发布，当前没有可用的受信代码签名证书。真实模型、测试邮箱和探针配置仍待具备。Apple Silicon runner 当前没有可用机位，维护者也没有真实 Mac 或 Linux 桌面设备。`docs/releases/v1.17.15.md` 及 [本轮验收记录](docs/QA-2026-11-19.md) 保留各平台检查结果和限制。
+
+2026-12-28：公开发布监控脚本再次通过，八项 v1.17.15 附件、`latest.yml` 和首页、指南链接均可达。30,000 篇、每篇约 8 KiB 文档的本机 60 分钟长测共 124 次采样，最大列表耗时 1,813.83 ms，峰值 RSS 138.88 MiB，峰值堆 37.70 MiB，事件循环 P99 35.62 ms，最终 RSS 50 MiB、堆 22.75 MiB，临时资料目录已自动删除。本轮应用内升级脚本和 Linux AppImage workflow 更新在本地工作区待提交验证。v1.17.14 到 v1.17.15 的公开应用内升级与缓存卸载情况仍待 Windows runner 首次实跑。
 
 ### 1.17.3
 
@@ -182,9 +184,9 @@
 
 ## 安装与首次使用
 
-1.17.14 安装包已在 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 公开。下面是正式附件的使用步骤，也可以按下方开发流程运行源码。
+1.17.15 是当前正式版本，Windows 安装包、在线引导器和便携版见 [GitHub Release](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.15)。
 
-1. 在 GitHub Releases 获取 Windows x64 安装包 `Helself-1.17.14-setup.exe`，或免安装便携版 `Helself-1.17.14-portable-x64.zip`；没有对应附件时不要使用自行拼接的下载地址。
+1. 获取 Windows x64 安装包 `Helself-1.17.15-setup.exe`，或免安装便携版 `Helself-1.17.15-portable-x64.zip`；没有对应附件时不要使用自行拼接的下载地址。
 2. 运行安装程序前，核对同一 Release 中的 `SHA256SUMS.txt` 和 `WINDOWS-SIGNATURES.json`，然后选择安装位置。
 3. 首次启动可选择「使用 Linux.do 登录」绑定主身份，也可直接使用默认工作区名称。创建 10 至 256 位本地主密码并再次确认，头像可稍后设置；Linux.do 登录不代替主密码，也不能找回主密码。
 4. 已有密钥库的用户确认工作区名称及原主密码即可继续，升级不会自动删除资产或演示记录。
@@ -400,7 +402,7 @@ npm run web:build
 npm run desktop:dist -- --win --x64 --publish never
 ```
 
-本版新安装包的目标输出目录为 `release/v1.17.14/`。`npm run desktop:online` 在离线包完成后生成原生在线安装器，`npm run desktop:portable` 生成便携版，`npm run extension:build` 生成配套浏览器扩展目录。打包排除后端测试文件；日常资产、私钥和登录令牌不属于构建输入。发布流程及验收要求见 [发布说明](docs/RELEASING.md)，本轮验收记录见 [QA 记录](docs/QA-2026-11-19.md)。Windows 原生终端的编译与测试使用 `npm run terminal:build`；完整安装、覆盖升级和卸载在一次性 Windows runner 验收。
+本版新安装包的目标输出目录为 `release/v1.17.15/`。`npm run desktop:online` 在离线包完成后生成原生在线安装器，`npm run desktop:portable` 生成便携版，`npm run extension:build` 生成配套浏览器扩展目录。打包排除后端测试文件；日常资产、私钥和登录令牌不属于构建输入。发布流程及验收要求见 [发布说明](docs/RELEASING.md)，本轮验收记录见 [QA 记录](docs/QA-2026-11-19.md)。Windows 原生终端的编译与测试使用 `npm run terminal:build`；完整安装、覆盖升级和卸载在一次性 Windows runner 验收。
 
 ## 项目结构
 
