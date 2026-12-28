@@ -1,8 +1,12 @@
 # 发布流程
 
-当前发布目标为 Windows x64 NSIS 安装包。其他平台的打包配置不代表已验证可发布。
+当前正式版为 v1.17.15。v1.17.16 Windows x64 离线包有本机候选构建，正式版本号、全部 Windows 与网页发布资产和官网在正式工作流完成前均保持 v1.17.15。
+
+本机当前没有有效 Authenticode 代码签名证书，GitHub Actions 也没有配置签名材料。证书启用后，正式 release.yml 工作流必须选择 `signed` 并从最终源码标签重建整套附件，复核代码签名、时间戳与签名收据，再执行正式安装、从稳定版起始的应用内公开更新和发布在线安装器验收。任何签名检查失败都必须保持发布步骤未执行。没有证书时只有正式发布明确选择 `unsigned` 才能产生未签名 Release，且说明需标出未签名限制。
 
 当前正式公开版本为 1.17.15。正式 Release 于 2026-12-27 公开，包含在线安装器、离线安装包、便携版、浏览器扩展和应用内更新附件。托管正式流水线 [#52076323110](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52076323110) 成功完成 Windows 与多架构网页版验证，托管公开在线安装验收 [#52087808415](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52087808415) 通过。发布后监控本机检查也已通过，完整状态见 [v1.17.15 发布记录](releases/v1.17.15.md)。`package-desktop.mjs` 强制禁止发布并拒绝其他发布模式，正式 Release 仍由最后独立的 GitHub 上传步骤创建。
+
+Windows 完整卸载需额外检查 electron-updater 在实际 `%LOCALAPPDATA%\helself-updater` 的缓存下载和恢复副本。发布验收让 NSIS 处理这项目录的清理，并在随后对同一目录实读断言为空。测试子进程传入资料隔离路径时，也需验证更新进程和安装器在同一个 `LOCALAPPDATA` 下使用各自路径，以免残留检查指向另一处缓存。
 
 当前分支的前端性能维护改动已进入 v1.17.14 公开附件。首页监控卡、资产详情、SSH 终端、命令面板、资产表单、邮件阅读器和设置分组改为按需加载，Markdown 解析器只在导入或保存 Markdown 内容时加载，文档编辑器、Recharts 图表和网页终端也在进入对应页面或面板时加载。桌面和网页版初始入口分别为 464.39 kB 和 464.34 kB，gzip 分别为 142.41 kB 和 142.39 kB，构建报告不再出现无效动态导入警告。文档列表壳约 13.52 kB，编辑器约 423.18 kB，图表约 345.83 kB，终端约 331.17 kB。
 
@@ -48,7 +52,7 @@ node scripts/build-site.mjs release/pages-release.json release/site
 
 ## 版本准备
 
-核对 package.json、package-lock.json 根版本、browser-extension/manifest.json 与 src/lib/changelog.ts 的当前版本均为 1.17.15。执行 `node scripts/write-changelog.mjs` 同步 CHANGELOG.md。`v1.17.13` 和 `v1.17.14` 说明保留历史范围，`v1.17.15` 发布说明记录本轮构建与公开验收。
+核对 package.json、package-lock.json 根版本、browser-extension/manifest.json 与 src/lib/changelog.ts 的当前版本均为 1.17.16。执行 `node scripts/write-changelog.mjs` 同步 CHANGELOG.md。`v1.17.13`、`v1.17.14` 和 `v1.17.15` 说明保留历史范围，`v1.17.16` 发布说明记录本轮构建与公开验收。目标标签 v1.17.16 不得早于正式 Windows 工作流创建，也不得指向未经 Windows 验收的提交。
 
 ## 必须验证
 
@@ -88,11 +92,11 @@ npm run extension:build
 
 打包脚本将主进程及编译后的界面放入系统临时目录中的独立暂存区，使用仓库锁文件版本安装 `ssh2`、`electron-updater`、`imapflow`、`openai`、`minisearch`、`nodemailer`、`mailparser`、`html-to-text`、`sanitize-html`、`unified`、`remark-parse`、`remark-gfm`、`js-yaml`、`@noble/hashes` 及其运行依赖（清单在 `scripts/package-stage.mjs`，主进程新引用的第三方包没有加入清单时打包会直接报错），再通过 electron-builder 内置的目录遍历器收集依赖，避免将网页构建工具装进桌面包。暂存区先解析真实路径，npm 子进程只通过工作目录定位项目，避免 macOS 符号链接路径与 `--prefix` 解析不一致。排除可选原生加速模块，SSH 使用库自带的 JavaScript 实现；无需 Visual Studio 编译环境。复用本机已安装的同版本 Electron，输出到 `release/v版本号/`；构建结束清理暂存区。
 
-安装包生成后检查版本和包内容，运行 `node scripts/release-smoke.mjs release/v1.17.15/win-unpacked/Helself.exe` 和 `node scripts/packaged-profile-integration.mjs release/v1.17.15/win-unpacked/Helself.exe` 验证打包程序及资料重启保留。这些脚本使用独立临时数据目录，不修改日常资料；完整试装仍交给一次性 Windows runner。
+安装包生成后检查版本和包内容，运行 `node scripts/release-smoke.mjs release/v1.17.16/win-unpacked/Helself.exe` 和 `node scripts/packaged-profile-integration.mjs release/v1.17.16/win-unpacked/Helself.exe` 验证打包程序及资料重启保留。这些脚本使用独立临时数据目录，不修改日常资料；完整试装仍交给一次性 Windows runner。
 
-记录最终源码提交、各命令的实际结果、签名状态及尚未验收的边界。输出目录为 `release/v1.17.15/`，安装器、在线载荷、便携版和更新元数据必须来自同一批构建。不得沿用旧构建的大小、摘要或测试数量。
+记录最终源码提交、各命令的实际结果、签名状态及尚未验收的边界。输出目录为 `release/v1.17.16/`，安装器、在线载荷、便携版和更新元数据必须来自同一批构建。不得沿用旧构建的大小、摘要或测试数量。
 
-发布时显式选择源码、文档和必要资源，不提交临时截图、日志、用户数据或运行目录。将 `v1.17.15` 标签指向已经验证的提交，再由正式流程上传 `Helself-1.17.15-setup.exe`、在线引导器、便携版 ZIP、浏览器扩展包、`SHA256SUMS.txt` 及应用内更新附件。创建 Release 后再验证公开下载及 Pages 版本展示，完成开发或本地打包不等于已经公开发布。
+发布时显式选择源码、文档和必要资源，不提交临时截图、日志、用户数据或运行目录。先检查待选提交的 Windows、网页、安装器与应用内更新验收，再由正式流程创建 `v1.17.16` 标签和对应 Release，上传同一构建批次的 `Helself-1.17.16-setup.exe`、在线引导器、便携版 ZIP、浏览器扩展包、`latest.yml`、blockmap、`WINDOWS-SIGNATURES.json` 与 `SHA256SUMS.txt`。创建 Release 后检查公开下载、Pages 版本展示和 Windows 公开升级验收。
 
 1.3.1 的 Windows 正式发布流水线额外运行 `passwords-desktop-integration.mjs` 验证实际打包程序的 CSV、加密库、后台资产同步、锁库与文档保存，并在 `extension:build` 后运行 `browser-companion-integration.mjs` 加载真实扩展，覆盖原生表单整页导航、多账号填写与文档提示。依赖中文界面标签的 Electron 测试必须显式设置 `locale: "zh-CN"`，不能依赖开发机的系统语言。测试只使用独立临时资料和合成账号，不读取真实浏览器密码库；真实浏览器原生 CSV 导入结果与第三方在线文档兼容性应单独记录。
 

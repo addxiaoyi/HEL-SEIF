@@ -16,8 +16,14 @@ jobs:
     with:
       base_tag: ${{ inputs.public_update_from }}
       public_feed: true
+  candidate-update:
+    if: inputs.public_update_from == '' && github.ref == 'refs/heads/codex/complete-quality-and-installation'
+    uses: ./.github/workflows/windows-app-update.yml
+    with:
+      base_tag: v1.17.15
+      public_feed: false
   validate:
-    if: inputs.public_update_from == ''
+    if: inputs.public_update_from == '' && github.ref != 'refs/heads/codex/complete-quality-and-installation'
     runs-on: windows-latest
     timeout-minutes: 35
     steps:

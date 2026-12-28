@@ -2,13 +2,13 @@
 
 ## 安装与升级
 
-Windows x64 当前正式版为 1.17.15。请从同一版本的附件中选择安装方式。[GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.15)
+Windows x64 当前公开版本及附件以 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 顶部最新正式 Release 为准。请从选定版本中选择同一版本的安装器和载荷。
 
-- **在线安装**。运行 `Helself-1.17.15-online-setup.exe`，选择目录和安装偏好后，引导器会从 GitHub 下载同版本的完整安装包。网络中断后可重试。
-- **离线安装**。提前下载 `Helself-1.17.15-setup.exe`，适合安装时无法访问 GitHub 的电脑。
-- **免安装**。下载 `Helself-1.17.15-portable-x64.zip`，按下方「便携版」说明解压使用。
+- **在线安装**。从最新正式 Release 的附件列表下载在线安装器，选择目录和安装偏好后，引导器会从 GitHub 下载同一版本的完整安装包。网络中断后可重试。
+- **离线安装**。从 Release 附件提前下载同一版本的完整安装包，适合目标设备安装时无法访问 GitHub 的情况。
+- **免安装**。从最新正式 Release 的附件列表下载同一版本的便携版 ZIP，按下方「便携版」说明解压使用。
 
-本版 Windows 程序采用未签名发布，系统可能显示未知发布者或 SmartScreen 提示。使用 1.17.3 的用户请先阅读[历史版本迁移指南](WINDOWS-HISTORICAL-UPGRADE.md)。
+Windows 程序的签名状态以所选版本的 GitHub Release 说明为准。使用 1.17.3 的用户请先阅读[历史版本迁移指南](WINDOWS-HISTORICAL-UPGRADE.md)。
 
 首次打开 Helself 时，新用户可以使用默认工作区名称，设置 10 至 256 位主密码，头像可稍后设置。升级用户输入原主密码完成资料设置，已有 6 位主密码仍可解锁。遇到启动问题时请保留资料目录并先排查原因。
 

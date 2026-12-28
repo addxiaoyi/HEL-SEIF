@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { spawn, execFile } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const execFileAsync = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const version = JSON.parse(await readFile(join(root, "package.json"), "utf8")).version;
-const baseVersion = process.env.HELSELF_UPDATE_BASE_VERSION || "1.17.14";
+const baseVersion = process.env.HELSELF_UPDATE_BASE_VERSION;
 const previousInstaller = process.env.HELSELF_UPDATE_BASE_INSTALLER;
 const evidencePath =
   process.env.HELSELF_UPDATE_EVIDENCE ||
@@ -33,25 +33,12 @@ if (
 const runnerTemp = resolve(process.env.RUNNER_TEMP || tmpdir());
 const qaRoot = process.env.HELSELF_UPDATE_QA_ROOT;
 const downloadsRoot = process.env.HELSELF_UPDATE_DOWNLOADS;
-const isolatedAppData = process.env.HELSELF_UPDATE_PROFILE;
-const appDataRoot = process.env.HELSELF_UPDATE_APPDATA;
-const localAppDataRoot = process.env.HELSELF_UPDATE_LOCALAPPDATA;
+const appData = process.env.APPDATA;
+const localAppData = process.env.LOCALAPPDATA;
+const runnerProfile = process.env.USERPROFILE;
 const isolatedTemp = process.env.HELSELF_UPDATE_TEMP;
-if (
-  !qaRoot ||
-  !downloadsRoot ||
-  !isolatedAppData ||
-  !appDataRoot ||
-  !localAppDataRoot ||
-  !isolatedTemp
-)
-  throw new Error("The isolated runner directory and Windows profile roots are required.");
-for (const path of [downloadsRoot, isolatedAppData, appDataRoot, localAppDataRoot, isolatedTemp]) {
-  const child = resolve(path).toLowerCase();
-  const parent = resolve(qaRoot).toLowerCase() + "\\";
-  if (!child.startsWith(parent))
-    throw new Error("The isolated Windows profile paths must stay inside the QA directory.");
-}
+if (!qaRoot || !downloadsRoot || !isolatedTemp || !runnerProfile || !appData || !localAppData)
+  throw new Error("The isolated runner workspace and native Windows profile paths are required.");
 if (
   resolve(qaRoot).toLowerCase() !== resolve(runnerTemp, basename(qaRoot)).toLowerCase() ||
   !/^helself-public-update-qa-[a-f0-9]{32}$/i.test(basename(qaRoot))
@@ -59,20 +46,21 @@ if (
   throw new Error(
     "The isolated update QA root must be a run-owned directory beneath the GitHub runner temp directory.",
   );
-if (resolve(isolatedAppData).toLowerCase() !== resolve(appDataRoot, "Nanpad").toLowerCase())
-  throw new Error("The isolated application profile must stay under the test APPDATA root.");
-if (resolve(downloadsRoot).toLowerCase() !== resolve(qaRoot, "downloads").toLowerCase())
-  throw new Error("The download directory must be the isolated workspace's downloads directory.");
 if (
-  typeof process.env.APPDATA !== "string" ||
-  resolve(appDataRoot).toLowerCase() === resolve(process.env.APPDATA).toLowerCase() ||
-  typeof process.env.LOCALAPPDATA !== "string" ||
-  resolve(localAppDataRoot).toLowerCase() === resolve(process.env.LOCALAPPDATA).toLowerCase()
+  resolve(downloadsRoot).toLowerCase() !== resolve(qaRoot, "downloads").toLowerCase() ||
+  resolve(isolatedTemp).toLowerCase() !== resolve(qaRoot, "temporary").toLowerCase()
 )
-  throw new Error("The test profile and updater cache must stay separate from runner data.");
+  throw new Error("The download and temporary directories must stay inside the QA workspace.");
+if (
+  resolve(appData).toLowerCase() !== resolve(runnerProfile, "AppData", "Roaming").toLowerCase() ||
+  resolve(localAppData).toLowerCase() !== resolve(runnerProfile, "AppData", "Local").toLowerCase()
+)
+  throw new Error("Use the native application data paths of the disposable Windows runner.");
 const runRoot = await mkdtemp(join(qaRoot, "helself-app-update-"));
-const userProfile = resolve(isolatedAppData);
-const updateCache = join(localAppDataRoot, "helself-updater");
+// NSIS relaunches without the Playwright arguments and resolves Windows Shell folders natively.
+const userProfile = resolve(appData, "Nanpad");
+const appProfiles = [userProfile, resolve(appData, "Helself")];
+const updateCache = resolve(localAppData, "helself-updater");
 const updatePackageDirectory = join(updateCache, "pending");
 const installDirectory = join(runRoot, "Helself");
 const appExecutable = join(installDirectory, "Helself.exe");
@@ -81,8 +69,6 @@ const documentId = "doc-qa-update-" + randomUUID();
 const marker = "isolated Windows app update " + randomUUID();
 const runtimeEnvironment = {
   ...process.env,
-  APPDATA: appDataRoot,
-  LOCALAPPDATA: localAppDataRoot,
   TEMP: isolatedTemp,
   TMP: isolatedTemp,
 };
@@ -94,10 +80,12 @@ const installerEnvironment = {
 const feedCounts = { metadata: 0, package: 0, bytes: 0 };
 let feedServer;
 let app;
+let appProcess;
 let appInfo;
 let savedDocument = false;
 let updatedAppLaunched = false;
 const usePublicFeed = process.env.HELSELF_UPDATE_PUBLIC_FEED === "true";
+let appDirectoriesReserved = false;
 let failure;
 
 async function record(stage, detail = {}) {
@@ -125,6 +113,26 @@ async function existingFiles(directory) {
     if (error.code === "ENOENT") return [];
     throw error;
   });
+}
+
+async function directoryExists(directory) {
+  return lstat(directory).then(
+    (stats) => stats.isDirectory(),
+    (error) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    },
+  );
+}
+
+async function pathExists(path) {
+  return lstat(path).then(
+    () => true,
+    (error) => {
+      if (error.code === "ENOENT") return false;
+      return Promise.reject(error);
+    },
+  );
 }
 
 async function fileVersion(path) {
@@ -287,9 +295,10 @@ async function cleanup() {
   });
   if (unexpectedRunnerItems.some((item) => item !== "Helself"))
     failure ||= new Error("The isolated application directory contains an unexpected item.");
-  if (app?.process().exitCode === null) {
-    await app.close().catch(() => {});
-  }
+  if (app && appProcess?.exitCode === null)
+    await app.close().catch((error) => {
+      failure ||= new Error("The base application could not be closed.", { cause: error });
+    });
   const running = await runningProcesses().catch((error) => {
     failure ||= new Error(
       "The updated application process state could not be checked during uninstall.",
@@ -320,6 +329,11 @@ async function cleanup() {
     });
     await record("uninstall", { exitCode: status });
     if (status !== 0) failure ||= new Error("The updated application could not be uninstalled.");
+    else {
+      const cacheDeadline = Date.now() + 45000;
+      while (Date.now() < cacheDeadline && (await directoryExists(updateCache)))
+        await new Promise((resume) => setTimeout(resume, 500));
+    }
   }
   const uninstallDeadline = Date.now() + 45000;
   while (
@@ -379,24 +393,10 @@ async function cleanup() {
   const executableRemains = (await existingFiles(installDirectory)).includes("Helself.exe");
   if (executableRemains)
     failure ||= new Error("The application executable remains after uninstall.");
-  const profileRoot = resolve(userProfile);
-  const isolatedDirectories = [userProfile, localAppDataRoot, isolatedTemp];
-  for (const directory of isolatedDirectories) {
-    const child = resolve(directory).toLowerCase();
-    const parent = resolve(qaRoot).toLowerCase() + "\\";
-    if (!child.startsWith(parent))
-      failure ||= new Error("An isolated Windows profile escaped the QA directory.");
-  }
-  if (
-    !resolve(userProfile)
-      .toLowerCase()
-      .startsWith(resolve(qaRoot).toLowerCase() + "\\")
-  )
-    failure ||= new Error("The application profile escaped the isolated QA directory.");
-  if (appInfo && resolve(appInfo.userData).toLowerCase() !== profileRoot.toLowerCase())
+  if (appInfo && resolve(appInfo.userData).toLowerCase() !== userProfile.toLowerCase())
     failure ||= new Error("The application did not use the isolated test profile.");
   if (savedDocument) {
-    const path = join(profileRoot, "documents", documentId + ".json");
+    const path = join(userProfile, "documents", documentId + ".json");
     const documentText = await readFile(path, "utf8").catch(() => null);
     const document = documentText ? JSON.parse(documentText) : null;
     const containsMarker =
@@ -410,19 +410,17 @@ async function cleanup() {
   );
   if (unexpectedLinks.length)
     failure ||= new Error("Uninstall left a shortcut in the isolated runner profile.");
-  const remainingUpdateFiles = await existingFiles(updateCache).catch((error) => {
-    failure ||= new Error("The post-uninstall updater cache could not be inspected.", {
-      cause: error,
-    });
-    return [];
-  });
-  const remainingPackageFiles = await existingFiles(updatePackageDirectory).catch((error) => {
-    failure ||= new Error("The uninstalled application package cache could not be inspected.", {
-      cause: error,
-    });
-    return [];
-  });
-  const remainingCacheFiles = remainingUpdateFiles.filter((entry) => entry !== "pending");
+  let cacheState = "not owned by this run";
+  if (appDirectoriesReserved) {
+    try {
+      cacheState = (await pathExists(updateCache)) ? "present" : "absent";
+    } catch (error) {
+      failure ||= new Error("The post-uninstall updater cache could not be inspected.", { cause: error });
+      cacheState = "unverified";
+    }
+    if (cacheState === "present")
+      failure ||= new Error("The Helself updater cache remains after uninstall.");
+  }
   await record("post-uninstall-residue", {
     installedExecutable: executableRemains ? "present" : "absent",
     installRegistration: entries.install.length ? "present" : "absent",
@@ -430,57 +428,22 @@ async function cleanup() {
     startup: entries.startup ? "present" : "absent",
     protocol: entries.protocol ? "present" : "absent",
     notification: entries.notification ? "present" : "absent",
-    updaterCacheBeforeQaCleanup:
-      remainingCacheFiles.length || remainingPackageFiles.length ? "present" : "absent",
-    updaterCacheEntries: remainingCacheFiles.length + remainingPackageFiles.length,
+    updaterCacheBeforeQaCleanup: cacheState,
     testProfile: savedDocument ? "verified" : "not created",
   });
-  for (const directory of [
-    ...isolatedDirectories,
-    updateCache,
-    installerEnvironment.TEMP,
-    appDataRoot,
-  ]) {
-    await rm(directory, { recursive: true, force: true }).catch((error) => {
-      failure ||= new Error(
-        "An isolated application or installer temporary directory could not be removed.",
-        { cause: error },
-      );
-    });
-    if (
-      await readdir(directory).then(
-        () => true,
-        () => false,
-      )
-    )
-      failure ||= new Error("An isolated application or installer temporary directory remains.");
+  const cleanupDirectories = [isolatedTemp, installerEnvironment.TEMP];
+  if (appDirectoriesReserved) cleanupDirectories.push(...appProfiles, updateCache);
+  cleanupDirectories.push(runRoot, downloadsRoot);
+  for (const directory of cleanupDirectories) {
+    try {
+      await rm(directory, { recursive: true, force: true });
+      if (await pathExists(directory)) throw new Error("Directory still exists after removal.");
+    } catch (error) {
+      failure ||= new Error("Could not clean the QA directory " + basename(directory) + ".", {
+        cause: error,
+      });
+    }
   }
-  await rm(runRoot, { recursive: true, force: true });
-  if (
-    await readdir(runRoot).then(
-      () => true,
-      () => false,
-    )
-  )
-    failure ||= new Error("The isolated application directory remains.");
-  if (
-    await readdir(userProfile).then(
-      () => true,
-      () => false,
-    )
-  )
-    failure ||= new Error("The isolated application profile remains after cleanup.");
-  const downloadsPath = resolve(downloadsRoot);
-  await rm(downloadsPath, { recursive: true, force: true }).catch((error) => {
-    failure ||= new Error("Public installer downloads could not be removed.", { cause: error });
-  });
-  if (
-    await readdir(downloadsPath).then(
-      () => true,
-      () => false,
-    )
-  )
-    failure ||= new Error("Public installer downloads remain after cleanup.");
   if (
     await readdir(qaRoot).then(
       (items) => items.length > 0,
@@ -494,27 +457,17 @@ async function cleanup() {
   await record("cleanup", {
     status: failure ? "issues recorded" : "verified",
     testProfile: savedDocument ? "verified then removed" : "not created",
-    updaterCache:
-      remainingCacheFiles.length === 0 && remainingPackageFiles.length === 0
-        ? "absent after uninstall"
-        : "application cache remains until isolated QA cleanup",
-    applicationDownloads: "removed",
-    installerTemporaries: "removed",
+    updaterCacheAfterUninstall: cacheState,
   });
 }
 
 try {
-  if (!previousInstaller || !evidencePath)
-    throw new Error("The public base installer and isolated evidence path are required.");
+  if (!baseVersion || !previousInstaller || !evidencePath)
+    throw new Error("The public base version, installer and isolated evidence path are required.");
   await access(previousInstaller);
   if (!usePublicFeed) await access(candidateInstaller);
-  for (const path of [userProfile, updatePackageDirectory])
-    if (
-      await readdir(path).then(
-        () => true,
-        () => false,
-      )
-    )
+  for (const path of [...appProfiles, updateCache])
+    if (await pathExists(path))
       throw new Error("A fresh runner already contains Helself data or update cache.");
   const initialWindowsState = await windowsState();
   if (
@@ -525,14 +478,8 @@ try {
     initialWindowsState.notification
   )
     throw new Error("The disposable GitHub runner has an existing Helself identity.");
-  await mkdir(userProfile, { recursive: true });
-  if (
-    await readdir(updateCache).then(
-      () => true,
-      () => false,
-    )
-  )
-    throw new Error("A fresh runner already contains an updater cache.");
+  await mkdir(userProfile);
+  appDirectoriesReserved = true;
   const publicProductVersion = await fileVersion(previousInstaller);
   assert.ok([baseVersion, baseVersion + ".0"].includes(publicProductVersion));
   let installerSize = 0;
@@ -621,6 +568,7 @@ try {
     timeout: 45000,
     env: { ...runtimeEnvironment, HELSELF_WINDOWS_UPDATE_TEST_FEED: feedUrl || "" },
   });
+  appProcess = app.process();
   const page = await app.firstWindow({ timeout: 45000 });
   const faults = [];
   page.on("pageerror", (error) => faults.push(error.message));
@@ -670,19 +618,21 @@ try {
     "downloaded",
     "NSIS candidate must download and pass the updater's built-in integrity verification.",
   );
-  if (usePublicFeed) {
-    const cacheFiles = await readdir(updatePackageDirectory);
-    const updateFile = cacheFiles.find((name) => name === "Helself-" + version + "-setup.exe");
-    assert.ok(updateFile, "The public update installer must reach the application cache.");
-    assert.equal(
-      (await stat(join(updatePackageDirectory, updateFile))).size,
-      (await stat(updateInstaller)).size,
-    );
-  } else {
+  if (!usePublicFeed) {
     assert.ok(
       feedCounts.metadata > 0 && feedCounts.package > 0 && feedCounts.bytes === installerSize,
     );
   }
+  const cachedUpdateInstaller = join(updatePackageDirectory, basename(updateInstaller));
+  assert.ok(
+    await pathExists(cachedUpdateInstaller),
+    "The verified update installer must reach the Electron cache before NSIS starts.",
+  );
+  assert.equal(
+    (await stat(cachedUpdateInstaller)).size,
+    (await stat(updateInstaller)).size,
+    "The cached installer must match the verified update source size.",
+  );
   assert.deepEqual(faults, []);
   await record("verified-update-download", {
     from: baseVersion,
@@ -694,7 +644,7 @@ try {
   });
   const state = await page.evaluate(() => window.sinan.updates.install());
   assert.equal(state.state, "installing");
-  assert.equal(await waitForUpdatedProcess(app.process()), 0);
+  assert.equal(await waitForUpdatedProcess(appProcess), 0);
   app = null;
 
   const relaunchDeadline = Date.now() + 180000;
@@ -725,6 +675,7 @@ try {
     timeout: 45000,
     env: runtimeEnvironment,
   });
+  const updatedProcess = updatedApp.process();
   try {
     const updatedPage = await updatedApp.firstWindow({ timeout: 45000 });
     const faultsAfterRestart = [];
@@ -744,9 +695,8 @@ try {
       ),
     );
     assert.deepEqual(faultsAfterRestart, []);
-    await updatedApp.close();
   } finally {
-    if (updatedApp.process().exitCode === null) await updatedApp.close();
+    if (updatedProcess.exitCode === null) await updatedApp.close();
   }
   updatedAppLaunched = true;
   await record("candidate-first-launch", {
@@ -766,7 +716,9 @@ if (!updatedAppLaunched)
   throw new Error("The NSIS-updated application never completed its first launch.");
 await record("result", {
   status: "PASS",
-  source: "public stable Windows installer and latest.yml",
+  source: usePublicFeed
+    ? "public stable Windows installer and latest.yml"
+    : "public stable Windows installer and isolated candidate feed",
   runner: "GitHub-hosted Windows x64",
   update: usePublicFeed
     ? "public GitHub Release installer via built-in NSIS updater"

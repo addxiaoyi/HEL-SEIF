@@ -4,6 +4,10 @@ on:
     branches: [codex/complete-quality-and-installation]
     paths:
       - .github/workflows/windows-app-update.yml
+      - build/installer.nsh
+      - electron/main.mjs
+      - electron/services/app-updater.mjs
+      - package.json
       - scripts/windows-app-update-integration.mjs
   workflow_dispatch:
     inputs:
@@ -11,7 +15,7 @@ on:
         description: Public stable release used as the app-update source
         required: false
         type: string
-        default: v1.17.14
+        default: v1.17.15
       public_feed:
         description: Use the published latest release matching the source version
         required: false
@@ -22,23 +26,24 @@ on:
     paths:
       - .github/workflows/windows-app-update.yml
       - scripts/windows-app-update-integration.mjs
-      - docs/releases/v1.17.15.md
+      - build/installer.nsh
       - electron/main.mjs
       - electron/services/app-updater.mjs
       - electron/services/windows-identity.mjs
+      - package.json
   workflow_call:
     inputs:
       base_tag:
         required: false
         type: string
-        default: v1.17.14
+        default: v1.17.15
       public_feed:
         required: true
         type: boolean
 permissions:
   contents: read
 env:
-  HELSELF_UPDATE_PUBLIC_FEED: ${{ github.event_name == 'push' || inputs.public_feed == true }}
+  HELSELF_UPDATE_PUBLIC_FEED: ${{ inputs.public_feed == true }}
 jobs:
   windows-app-update:
     runs-on: windows-latest
@@ -51,25 +56,18 @@ jobs:
         shell: pwsh
         if: github.event_name != 'pull_request'
         run: |
+          $ErrorActionPreference = 'Stop'
           $identity = [Guid]::NewGuid().ToString('N')
           $env:HELSELF_UPDATE_QA_ROOT = Join-Path $env:RUNNER_TEMP ('helself-public-update-qa-' + $identity)
           $downloadRoot = Join-Path $env:HELSELF_UPDATE_QA_ROOT 'downloads'
-          $env:HELSELF_UPDATE_EVIDENCE = Join-Path $env:RUNNER_TEMP ('helself-app-update-evidence-' + $identity + '.jsonl')
-          New-Item -ItemType Directory -Path $env:HELSELF_UPDATE_QA_ROOT, $downloadRoot | Out-Null
-          $qaRoot = [IO.Path]::GetFullPath($env:HELSELF_UPDATE_QA_ROOT)
-          $runnerRoot = [IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd('\') + '\'
-          if (-not ($qaRoot + '\').StartsWith($runnerRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'The isolated QA root must stay beneath RUNNER_TEMP.' }
-          if (-not ([IO.Path]::GetFullPath($downloadRoot).StartsWith($qaRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase))) { throw 'The download root must stay beneath the isolated QA root.' }
-          "HELSELF_UPDATE_QA_ROOT=$env:HELSELF_UPDATE_QA_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "HELSELF_UPDATE_DOWNLOADS=$downloadRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          $appData = Join-Path $env:HELSELF_UPDATE_QA_ROOT 'app-data'
-          $profile = Join-Path $appData 'Nanpad'
-          $localAppData = Join-Path $env:HELSELF_UPDATE_QA_ROOT 'local-app-data'
           $temporary = Join-Path $env:HELSELF_UPDATE_QA_ROOT 'temporary'
-          New-Item -ItemType Directory -Path $appData, $localAppData, $temporary | Out-Null
-          "HELSELF_UPDATE_PROFILE=$profile" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "HELSELF_UPDATE_APPDATA=$appData" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "HELSELF_UPDATE_LOCALAPPDATA=$localAppData" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $env:HELSELF_UPDATE_EVIDENCE = Join-Path $env:RUNNER_TEMP ('helself-app-update-evidence-' + $identity + '.jsonl')
+          $qaRoot = [IO.Path]::GetFullPath($env:HELSELF_UPDATE_QA_ROOT)
+          $runnerRoot = [IO.Path]::GetFullPath($env:RUNNER_TEMP)
+          if ((Split-Path -Parent $qaRoot) -ine $runnerRoot) { throw 'The isolated QA root must stay beneath RUNNER_TEMP.' }
+          "HELSELF_UPDATE_QA_ROOT=$qaRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Path $qaRoot, $downloadRoot, $temporary | Out-Null
+          "HELSELF_UPDATE_DOWNLOADS=$downloadRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "HELSELF_UPDATE_TEMP=$temporary" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "HELSELF_UPDATE_EVIDENCE=$env:HELSELF_UPDATE_EVIDENCE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - uses: actions/setup-node@v4
@@ -95,7 +93,7 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          HELSELF_BASE_TAG: ${{ inputs.base_tag || 'v1.17.14' }}
+          HELSELF_BASE_TAG: ${{ inputs.base_tag || 'v1.17.15' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $current = [version](Get-Content -Raw package.json | ConvertFrom-Json).version
@@ -139,30 +137,23 @@ jobs:
         run: |
           node scripts/windows-app-update-integration.mjs
           if ($LASTEXITCODE -ne 0) { throw 'Windows app-update integration failed.' }
-      - name: Clean the isolated profile and workspace
+      - name: Remove the isolated installer workspace
         if: always() && github.event_name != 'pull_request'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $runnerRoot = [IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd('\') + '\'
           if (-not $env:HELSELF_UPDATE_QA_ROOT) { throw 'The isolated update QA root was not registered.' }
+          $runnerRoot = [IO.Path]::GetFullPath($env:RUNNER_TEMP)
           $qaRoot = [IO.Path]::GetFullPath($env:HELSELF_UPDATE_QA_ROOT)
-          if (-not ($qaRoot + [string][char]92).StartsWith($runnerRoot, [StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $qaRoot) -notmatch '^helself-public-update-qa-[a-f0-9]{32}$') { throw 'The isolated update QA root escaped its runner temp directory.' }
-          foreach ($path in @($env:HELSELF_UPDATE_PROFILE, $env:HELSELF_UPDATE_LOCALAPPDATA, $env:HELSELF_UPDATE_TEMP)) {
-            if (-not $path) { continue }
-            $fullPath = [IO.Path]::GetFullPath($path)
-            if (-not $fullPath.StartsWith($qaRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'An isolated application directory escaped the QA root.' }
-            if (Test-Path -LiteralPath $fullPath) { Remove-Item -LiteralPath $fullPath -Recurse -Force -ErrorAction Stop }
-            if (Test-Path -LiteralPath $fullPath) { throw 'An isolated application directory remains after cleanup.' }
-          }
-          Remove-Item -LiteralPath $qaRoot -Recurse -Force -ErrorAction Stop
+          if ((Split-Path -Parent $qaRoot) -ine $runnerRoot -or (Split-Path -Leaf $qaRoot) -notmatch '^helself-public-update-qa-[a-f0-9]{32}$') { throw 'The isolated update QA root escaped its runner temp directory.' }
+          if (Test-Path -LiteralPath $qaRoot) { Remove-Item -LiteralPath $qaRoot -Recurse -Force -ErrorAction Stop }
           if (Test-Path -LiteralPath $qaRoot) { throw 'The isolated installer workspace remains after cleanup.' }
           Write-Output 'PASS isolated installer workspace and downloads cleared'
       - name: Upload redacted acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-app-update-${{ inputs.base_tag || 'v1.17.14' }}
+          name: windows-app-update-${{ inputs.public_feed && 'public' || 'candidate' }}-${{ inputs.base_tag || 'v1.17.15' }}
           path: ${{ runner.temp }}/helself-app-update-evidence-*.jsonl
           if-no-files-found: warn
           retention-days: 14

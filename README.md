@@ -27,6 +27,8 @@
 
 资料保存在本机；通过 SSH、DNS、TLS 和服务商 API 读取实际状态，通过你配置的模型进行有来源的问答。喜欢Helself的话，欢迎 [Star 本项目](https://github.com/addxiaoyi/HEL-SEIF)、提交 Issue 或贡献改进。
 
+**当前正式版仍是 v1.17.15。** v1.17.16 已有 Windows x64 候选离线包，正在完成新版卸载缓存修复、应用内升级与卸载验证。正式公开 v1.17.16 仍需候选通过 Windows CI 并由 Release 工作流重建全部附件；在此之前，请从 [Releases 页面](https://github.com/addxiaoyi/HEL-SEIF/releases)获取当前正式版本。
+
 [社区友链 · LINUX DO](https://linux.do/) · 真诚、友善、团结、专业。
 
 ## 1.17.14 历史发布验收
@@ -45,11 +47,11 @@
 
 ## 1.17.15 已公开发布与发布后验证
 
-2026-12-27：v1.17.15 已成为最新正式版，[GitHub Release](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.15) 与产品首页显示正常。正式附件共 8 项，离线安装包 116,336,420 字节，在线引导器 61,952 字节，便携版 165,446,788 字节。托管 Windows runner 通过公开在线安装器验收 [#52087808415](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52087808415)，在隔离标准用户下从 Release 取得在线引导器和公开离线载荷，完成安装和首次启动并清理验收安装。桌面更新恢复回归覆盖中断、完整性失败、目录权限恢复、安装器启动重试、重启后续传缓存和阻止降级。另以 30,000 篇文档进行 60 分钟长测，最终结果及逐项验证范围见 [v1.17.15 发布说明](docs/releases/v1.17.15.md)。
+2026-12-27：v1.17.15 已成为最新正式版，[GitHub Release](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.15) 与产品首页显示正常。正式附件共 8 项，离线安装包 116,336,420 字节，在线引导器 61,952 字节，便携版 165,446,788 字节。托管 Windows runner 通过公开在线安装器验收 [#52087808415](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52087808415)，在隔离标准用户下从 Release 取得在线引导器和公开离线载荷，完成安装和首次启动并清理验收安装。公开 v1.17.14 至 v1.17.15 更新先在 #52225691723 因注册检查提前失败；后续 runner #52230123418 已通过正式更新下载、安装、启动、资料保留及自启偏好检查，但发现卸载后残留 4 项更新缓存。v1.17.16 因此加入 NSIS 清理及卸载缓存复验。桌面更新恢复回归覆盖中断、完整性失败、目录权限恢复、安装器启动重试、重启后续传缓存和阻止降级。30,000 篇文档 60 分钟长测详情见 [v1.17.15 发布说明](docs/releases/v1.17.15.md)。
 
 发布监控脚本复核了八项附件响应长度、`latest.yml` 中的版本和正式安装包，以及首页与使用教程的 Release 链接。1.17.15 附件为未签名发布，当前没有可用的受信代码签名证书。真实模型、测试邮箱和探针配置仍待具备。Apple Silicon runner 当前没有可用机位，维护者也没有真实 Mac 或 Linux 桌面设备。`docs/releases/v1.17.15.md` 及 [本轮验收记录](docs/QA-2026-11-19.md) 保留各平台检查结果和限制。
 
-2026-12-28：公开发布监控脚本再次通过，八项 v1.17.15 附件、latest.yml 和首页、指南链接均可达。30,000 篇、每篇约 8 KiB 文档的本机 60 分钟长测共 124 次采样，最大列表耗时 1,813.83 ms，峰值 RSS 138.88 MiB，峰值堆 37.70 MiB，事件循环 P99 35.62 ms，最终 RSS 50 MiB、堆 22.75 MiB，临时资料目录已自动删除。提交 20227d4 已推送，GitHub Ubuntu runner 构建并启动 Linux AppImage 通过。v1.17.14 到 v1.17.15 的 Windows 公开应用内更新首次托管复验未通过，当前正在修正隔离账户的安装注册检查后重跑。细节见 docs/releases/v1.17.15.md。
+2026-12-28：GitHub Windows runner 已通过公开下载、从 v1.17.14 升级至 v1.17.15、更新后首次启动、文档保留和自启偏好保留检查。卸载后仍有 4 项 Helself 更新缓存。v1.17.16 加入 NSIS 专属缓存清理和 runner 卸载残留断言。Windows x64 候选安装包为 116,336,902 字节，正式附件、应用内更新复验和无残留结论待 CI 与公开 Release 完成。当前未找到签名证书或专用真实模型、邮箱和探针配置。v1.17.15 平台、监控及长测证据见 [QA 记录](docs/QA-2026-11-19.md) 和 [版本说明](docs/releases/v1.17.15.md)。
 
 ### 1.17.3
 
@@ -402,7 +404,7 @@ npm run web:build
 npm run desktop:dist -- --win --x64 --publish never
 ```
 
-本版新安装包的目标输出目录为 `release/v1.17.15/`。`npm run desktop:online` 在离线包完成后生成原生在线安装器，`npm run desktop:portable` 生成便携版，`npm run extension:build` 生成配套浏览器扩展目录。打包排除后端测试文件；日常资产、私钥和登录令牌不属于构建输入。发布流程及验收要求见 [发布说明](docs/RELEASING.md)，本轮验收记录见 [QA 记录](docs/QA-2026-11-19.md)。Windows 原生终端的编译与测试使用 `npm run terminal:build`；完整安装、覆盖升级和卸载在一次性 Windows runner 验收。
+本版新安装包的目标输出目录为 `release/v1.17.16/`。`npm run desktop:online` 在离线包完成后生成原生在线安装器，`npm run desktop:portable` 生成便携版，`npm run extension:build` 生成配套浏览器扩展目录。打包排除后端测试文件；日常资产、私钥和登录令牌不属于构建输入。发布流程及验收要求见 [发布说明](docs/RELEASING.md)，本轮验收记录见 [QA 记录](docs/QA-2026-11-19.md)。Windows 原生终端的编译与测试使用 `npm run terminal:build`；完整安装、覆盖升级和卸载在一次性 Windows runner 验收。
 
 ## 项目结构
 

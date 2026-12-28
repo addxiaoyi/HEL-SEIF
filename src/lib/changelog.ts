@@ -13,6 +13,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "1.17.16",
+    date: "2026-12-28",
+    title: "Windows 更新卸载更完整",
+    changes: [
+      "完整卸载 Helself 时清除专属的 Windows 应用更新缓存，同时保留个人文档和其他资料。",
+      "补充公开旧版升级至公开新版、重启确认资料保留和卸载前检查缓存的 Windows 托管验收。",
+    ],
+  },
+  {
     version: "1.17.15",
     date: "2026-12-27",
     title: "应用内更新安装更稳定",

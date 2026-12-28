@@ -75,6 +75,14 @@
   ; 覆盖升级也会调用旧卸载器；升级不能删掉用户已经开启的自启偏好。
   ${ifNot} ${isUpdated}
     !insertmacro helselfRemoveStartup "Software\Microsoft\Windows\CurrentVersion\Run"
+    ; Remove Electron updater downloads while preserving the user's application profile.
+    ${if} $installMode == "all"
+      SetShellVarContext current
+    ${endif}
+    RMDir /r "$LOCALAPPDATA\helself-updater"
+    ${if} $installMode == "all"
+      SetShellVarContext all
+    ${endif}
     ; Electron 在当前用户注册 nanpad 协议与通知 COM 服务，卸载时只删除仍指向本安装目录的登记。
     ReadRegStr $R0 HKCU "Software\Classes\nanpad\shell\open\command" ""
     ${If} $R0 == '$\"$INSTDIR\Helself.exe$\" $\"%1$\"'
