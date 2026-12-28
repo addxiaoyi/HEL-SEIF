@@ -18,7 +18,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  # 公开更新验收期间，另一次正式发布不能切换最新版本。
+  group: helself-stable-release
   cancel-in-progress: false
 jobs:
   windows:
@@ -128,9 +129,6 @@ jobs:
           "TEMP=$taskTempPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "TMP=$taskTempPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - run: npm ci
-      - name: 安装独立登录服务依赖
-        working-directory: services/identity-login
-        run: npm ci --omit=dev --ignore-scripts
       - name: 安装 Electron 运行时
         run: node node_modules/electron/install.js
       - run: npx playwright install chromium
@@ -138,9 +136,6 @@ jobs:
       - run: npm run lint
       - run: npm run i18n:check
       - run: npm test
-      - name: 验证独立登录服务与出站代理
-        working-directory: services/identity-login
-        run: npm test
       - run: node scripts/updater-engine-integration.mjs
       - run: npm run desktop:dist
       - name: 构建原生在线安装器并验证真实安装与卸载
@@ -188,10 +183,6 @@ jobs:
         run: |
           $version = (Get-Content package.json | ConvertFrom-Json).version
           node scripts/passwords-desktop-integration.mjs "release/v$version/win-unpacked/Helself.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/identity-totp-desktop-integration.mjs "release/v$version/win-unpacked/Helself.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/main-identity-desktop-integration.mjs "release/v$version/win-unpacked/Helself.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/local-usage-packaged-integration.mjs "release/v$version/win-unpacked/Helself.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -258,7 +249,56 @@ jobs:
           } | Set-Content "$directory/SHA256SUMS.txt" -Encoding utf8
           gh release create "v$version" @assets "$directory/SHA256SUMS.txt" --verify-tag --title "Helself $version" --notes-file "docs/releases/v$version.md"
 
-  # 网页版镜像：Windows 正式版全部检查通过后，推送到 ghcr.io/<owner>/helself-web:<版本> 与 latest。
+  public-release-versions:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base_tag: ${{ steps.versions.outputs.base_tag }}
+    steps:
+      - name: 选择公开更新的上一正式版本
+        id: versions
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" != "$RELEASE_TAG" ]]; then
+            echo "公开更新通道当前指向 $latest，跳过 $RELEASE_TAG 的应用内更新验收。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          base=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --slurp | jq -r --arg tag "$RELEASE_TAG" '
+            def version: ltrimstr("v") | split(".") | map(tonumber);
+            ($tag | version) as $target
+            | flatten
+            | map(select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]+[.][0-9]+[.][0-9]+$"))))
+            | map(select((.tag_name | version) < $target))
+            | sort_by(.tag_name | version)
+            | last.tag_name // empty')
+          if [[ -z "$base" ]]; then
+            echo "暂无更早的公开正式版，跳过应用内更新验收。" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "公开应用内更新：$base → $RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "base_tag=$base" >> "$GITHUB_OUTPUT"
+
+  public-online-installer:
+    needs: windows
+    uses: ./.github/workflows/windows-public-installer.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+
+  public-app-update:
+    needs: public-release-versions
+    if: needs.public-release-versions.outputs.base_tag != ''
+    uses: ./.github/workflows/windows-app-update.yml
+    with:
+      release_tag: ${{ inputs.tag || github.ref_name }}
+      base_tag: ${{ needs.public-release-versions.outputs.base_tag }}
+      public_feed: true
+
+  # 版本镜像构建完成后，仅当本次发布仍是 GitHub 最新正式版才推进 latest。
   web-image:
     needs: windows
     permissions:
@@ -267,3 +307,4 @@ jobs:
     uses: ./.github/workflows/web-image.yml
     with:
       tag: ${{ inputs.tag || github.ref_name }}
+      promote_latest: true

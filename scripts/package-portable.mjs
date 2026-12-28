@@ -36,8 +36,8 @@ const MARKER = `Helself ${version} 便携版
 备份与迁移
 - 退出Helself后复制整个文件夹（含 data）即可备份或换电脑使用。
 - 密钥库由主密码加密，换电脑后输入主密码即可解锁。
-- 模型 API Key、Cloudflare 等连接凭据、图床密钥和 Linux.do 登录由 Windows
-  系统加密，只能在原电脑、原 Windows 账户中解密。换电脑或换账户后需要重新填写。
+- 模型 API Key、Cloudflare 等连接凭据和图床密钥由 Windows 系统加密，只能在原电脑、原 Windows
+  账户中解密。换电脑或换账户后需要重新填写。
 
 从安装版迁移
 - 安装版资料位于 %APPDATA%\\Nanpad。退出两个版本后，把该目录的内容复制到 data 文件夹。

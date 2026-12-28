@@ -34,6 +34,7 @@ const documentId = (index) => `doc-bench-${String(index).padStart(6, "0")}`;
 const text = "Workspace document performance sample. ".repeat(Math.ceil((bodyKiB * 1024) / 39));
 const createdAt = new Date().toISOString();
 const timings = [];
+const sustainedTimings = [];
 const memory = [];
 let reads = 0;
 let stopped = false;
@@ -84,6 +85,7 @@ async function sample(store, stage, changed = false) {
     throw new Error("The metadata cache did not refresh the changed document.");
   const usage = memoryMiB();
   timings.push(elapsedMs);
+  if (stage === "sustained") sustainedTimings.push(elapsedMs);
   memory.push(usage);
   emit(stage, { elapsedMs, fileReads: reads - before, listed: listing.documents.length, ...usage });
 }
@@ -132,12 +134,20 @@ try {
     await delay(Math.min(intervalSeconds * 1000, Math.max(0, deadline - performance.now())));
     if (!stopped) await sample(store, "sustained", true);
   }
+  const sortedSustained = [...sustainedTimings].sort((a, b) => a - b);
+  const nearestRank = (percentile) =>
+    sortedSustained.length ? sortedSustained[Math.ceil(sortedSustained.length * percentile) - 1] : null;
   emit("summary", {
     documents: count,
     samples: timings.length,
     observedMinutes: Number(((performance.now() - started) / 60000).toFixed(2)),
     interrupted: stopped,
     maxListMs: Math.max(...timings),
+    sustainedSamples: sortedSustained.length,
+    sustainedP50Ms: nearestRank(0.5),
+    sustainedP95Ms: nearestRank(0.95),
+    sustainedP99Ms: nearestRank(0.99),
+    sustainedMaxListMs: nearestRank(1),
     maxRssMiB: Math.max(...memory.map((entry) => entry.rss)),
     maxHeapUsedMiB: Math.max(...memory.map((entry) => entry.heapUsed)),
     eventLoopP99Ms: Number((eventLoop.percentile(99) / 1e6).toFixed(2)),

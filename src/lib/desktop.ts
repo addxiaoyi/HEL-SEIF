@@ -192,8 +192,6 @@ export interface DesktopBridge {
   sync: import("./sync").SyncBridge;
   integrations: import("./integrations").IntegrationsBridge;
   documentAccounts: import("./document-accounts").DocumentAccountsBridge;
-  identities: import("./identities").IdentityBridge;
-  mainIdentity: import("./main-identity").MainIdentityBridge;
   totp: import("./totp").TotpBridge;
   passwords: {
     previewImport(): Promise<null | {

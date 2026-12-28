@@ -4,6 +4,13 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import {
+  LEGACY_PROFILE_FILE,
+  decryptLegacyProfile,
+  encryptLegacyProfile,
+  mergeLegacyProfile,
+  readLegacyProfile,
+} from "./profile.mjs";
+import {
   CURRENT_KDF,
   MAX_MASTER_LENGTH,
   MIN_MASTER_LENGTH,
@@ -79,14 +86,16 @@ export function assertBackupPassword(password) {
 }
 
 /** 列出资料目录中会被备份（以及恢复时会被替换）的文件，按路径排序。 */
-export async function collectFiles(root) {
+export async function collectFiles(root, { includeLegacyProfile = false } = {}) {
   const files = [];
   const entries = await readdir(root, { withFileTypes: true }).catch((error) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
-  for (const entry of entries)
+  for (const entry of entries) {
+    if (entry.name === LEGACY_PROFILE_FILE && !includeLegacyProfile) continue;
     if (entry.isFile() && isBackupPath(entry.name)) files.push(entry.name);
+  }
   async function walk(directory, prefix, depth) {
     let children;
     try {
@@ -180,13 +189,6 @@ export const SECURE_SOURCES = [
             .toString("base64");
       return Buffer.from(JSON.stringify(json), "utf8");
     },
-  },
-  {
-    // 整个文件都是系统加密密文。
-    file: "main-identity.enc",
-    read: (bytes) => (bytes.length ? [{ id: "file", cipher: bytes }] : []),
-    write: (bytes, values, storage) =>
-      values.has("file") ? storage.encryptString(values.get("file")) : bytes,
   },
 ];
 const SECURE_FILES = new Set(SECURE_SOURCES.map((source) => source.file));
@@ -365,9 +367,7 @@ export async function createBackup({
 function parseHeader(data) {
   if (!Buffer.isBuffer(data) || data.length < LEGACY_MAGIC.length + 4 + TAG_LEN)
     throw new BackupError("这不是Helself备份文件。", "FORMAT");
-  const magic = data.subarray(0, LEGACY_MAGIC.length).equals(LEGACY_MAGIC)
-    ? LEGACY_MAGIC
-    : MAGIC;
+  const magic = data.subarray(0, LEGACY_MAGIC.length).equals(LEGACY_MAGIC) ? LEGACY_MAGIC : MAGIC;
   if (!data.subarray(0, magic.length).equals(magic))
     throw new BackupError("这不是Helself备份文件。", "FORMAT");
   const length = data.readUInt32BE(magic.length);
@@ -440,14 +440,25 @@ function parseManifest(payload) {
     offset += file.size;
   }
   if (offset !== payload.length) throw corrupt();
-  for (const entry of manifest.secure.entries)
-    if (
-      !SECURE_FILES.has(entry?.file) ||
-      typeof entry.id !== "string" ||
-      typeof entry.value !== "string"
-    )
-      throw corrupt();
-  return { manifest, files };
+  let legacyProfile;
+  let legacySerialized;
+  for (const entry of manifest.secure.entries) {
+    if (typeof entry?.id !== "string" || typeof entry.value !== "string") throw corrupt();
+    if (entry.file === LEGACY_PROFILE_FILE && entry.id === "file") {
+      legacySerialized = entry.value;
+      legacyProfile = readLegacyProfile(entry.value);
+      continue;
+    }
+    if (!SECURE_FILES.has(entry.file)) throw corrupt();
+  }
+  manifest.secure.entries = manifest.secure.entries.filter(
+    (entry) => entry.file !== LEGACY_PROFILE_FILE,
+  );
+  manifest.secure.failed = manifest.secure.failed.filter((file) => file !== LEGACY_PROFILE_FILE);
+  manifest.files = manifest.files.filter(({ path }) => path !== LEGACY_PROFILE_FILE);
+  const legacyCiphertext = files.get(LEGACY_PROFILE_FILE);
+  files.delete(LEGACY_PROFILE_FILE);
+  return { manifest, files, legacyProfile, legacySerialized, legacyCiphertext };
 }
 
 /** 解密并完整校验备份；密码错误与内容被篡改给出不同的错误。 */
@@ -483,8 +494,8 @@ export async function openBackup(data, password) {
   } finally {
     compressed.fill(0);
   }
-  const { manifest, files } = parseManifest(payload);
-  return { manifest, files, preview: preview(manifest) };
+  const backup = parseManifest(payload);
+  return { ...backup, preview: preview(backup.manifest) };
 }
 
 export async function readBackupFile(path) {
@@ -529,6 +540,31 @@ export async function stageRestore({ root, backup, secureStorage = null, now = n
   const pending = join(root, PENDING_DIRECTORY);
   await rm(pending, { recursive: true, force: true });
   const files = new Map(backup.files);
+  const legacyProfile =
+    backup.legacyProfile === undefined
+      ? readLegacyProfile(decryptLegacyProfile(backup.legacyCiphertext, secureStorage))
+      : backup.legacyProfile;
+  if (legacyProfile !== undefined && legacyProfile !== null) {
+    const profileBytes = files.get("profile.json");
+    let saved;
+    try {
+      saved = profileBytes ? JSON.parse(profileBytes.toString("utf8")) : {};
+    } catch {
+      // 资料文件无法解析时保留备份原文。
+    }
+    const local = {
+      name: typeof saved?.name === "string" ? saved.name : "",
+      avatarDataUrl: typeof saved?.avatarDataUrl === "string" ? saved.avatarDataUrl : "",
+    };
+    const profile = mergeLegacyProfile(local, legacyProfile);
+    if (saved && (profile.name !== local.name || profile.avatarDataUrl !== local.avatarDataUrl))
+      files.set("profile.json", Buffer.from(JSON.stringify(profile), "utf8"));
+  } else if (legacyProfile === undefined && backup.legacyCiphertext?.length) {
+    files.set(LEGACY_PROFILE_FILE, Buffer.from(backup.legacyCiphertext));
+  } else if (legacyProfile === undefined) {
+    const ciphertext = encryptLegacyProfile(backup.legacySerialized, secureStorage);
+    if (ciphertext?.length) files.set(LEGACY_PROFILE_FILE, Buffer.from(ciphertext));
+  }
   const entries = backup.manifest.secure.entries;
   let secureRestored = 0;
   let secureSkipped = false;
@@ -602,7 +638,7 @@ export async function applyPendingRestore(root, { keepSnapshots = 5 } = {}) {
   if (!(await exists(marker))) {
     await mkdir(snapshot, { recursive: true });
     // 中断后重放时快照里已有的文件是真正的原资料，绝不覆盖；根目录同名文件留给第二阶段替换。
-    for (const path of await collectFiles(root)) {
+    for (const path of await collectFiles(root, { includeLegacyProfile: true })) {
       if (path.startsWith("documents/") || (await exists(join(snapshot, path)))) continue;
       await rename(absolute(root, path), join(snapshot, path));
     }

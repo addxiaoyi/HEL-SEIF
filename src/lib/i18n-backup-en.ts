@@ -17,8 +17,8 @@ export const BACKUP_EN: Record<string, string> = {
   "至少 10 位，可以与主密码相同。忘记备份密码将无法恢复；备份里的密钥库仍需要创建备份时的主密码解锁。":
     "At least 10 characters; it may match your master password. A forgotten backup password cannot be recovered, and the vault inside still unlocks with the master password in use when the backup was made.",
   同时包含系统保护的凭据: "Include system-protected credentials",
-  "模型 API Key、云服务与探针连接、图床 Key、Linux.do 主身份由操作系统加密，换电脑后无法解密。勾选后会在本机解密，再用备份密码加密放进备份；恢复时交给新电脑重新加密。需要先解锁密钥库。":
-    "Model API keys, cloud and probe connections, the image host key and the Linux.do primary identity are encrypted by the operating system and cannot be read on another computer. When checked, they are decrypted here, sealed with the backup password, and re-encrypted by the new computer on restore. Requires an unlocked vault.",
+  "模型 API Key、云服务与探针连接和图床 Key由操作系统加密，换电脑后无法解密。勾选后会在本机解密，再用备份密码加密放进备份；恢复时交给新电脑重新加密。需要先解锁密钥库。":
+    "Model API keys, cloud and probe connections and the image host key are encrypted by the operating system and cannot be read on another computer. When checked, they are decrypted here, sealed with the backup password, and re-encrypted by the new computer on restore. Requires an unlocked vault.",
   "当前系统没有可用的安全加密存储，无法读取这些凭据。":
     "This system has no secure storage available, so these credentials cannot be read.",
   "密钥库已锁定，创建时会先请你解锁。":

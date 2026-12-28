@@ -12,7 +12,11 @@ import { fileURLToPath } from "node:url";
 
 const execFileAsync = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const version = JSON.parse(await readFile(join(root, "package.json"), "utf8")).version;
+const usePublicFeed = process.env.HELSELF_UPDATE_PUBLIC_FEED === "true";
+const version = usePublicFeed
+  ? process.env.HELSELF_UPDATE_PUBLIC_VERSION
+  : JSON.parse(await readFile(join(root, "package.json"), "utf8")).version;
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("A stable update target version is required.");
 const baseVersion = process.env.HELSELF_UPDATE_BASE_VERSION;
 const previousInstaller = process.env.HELSELF_UPDATE_BASE_INSTALLER;
 const evidencePath =
@@ -84,7 +88,6 @@ let appProcess;
 let appInfo;
 let savedDocument = false;
 let updatedAppLaunched = false;
-const usePublicFeed = process.env.HELSELF_UPDATE_PUBLIC_FEED === "true";
 let appDirectoriesReserved = false;
 let failure;
 

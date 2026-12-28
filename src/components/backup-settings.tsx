@@ -161,7 +161,7 @@ function CreateBackup({ secureAvailable }: { secureAvailable: boolean }) {
               <span className="mt-0.5 block text-2xs leading-relaxed text-subtle">
                 {secureAvailable
                   ? t(
-                      "模型 API Key、云服务与探针连接、图床 Key、Linux.do 主身份由操作系统加密，换电脑后无法解密。勾选后会在本机解密，再用备份密码加密放进备份；恢复时交给新电脑重新加密。需要先解锁密钥库。",
+                      "模型 API Key、云服务与探针连接和图床 Key由操作系统加密，换电脑后无法解密。勾选后会在本机解密，再用备份密码加密放进备份；恢复时交给新电脑重新加密。需要先解锁密钥库。",
                     )
                   : t("当前系统没有可用的安全加密存储，无法读取这些凭据。")}
               </span>

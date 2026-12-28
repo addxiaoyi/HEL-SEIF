@@ -1,16 +1,14 @@
 # 发布流程
 
-当前正式版为 v1.17.15。v1.17.16 Windows x64 离线包有本机候选构建，正式版本号、全部 Windows 与网页发布资产和官网在正式工作流完成前均保持 v1.17.15。
+当前正式版 v1.17.16 于 2026-12-28 09:19:12 UTC 以未签名模式公开发布。Windows 与多架构 Web 镜像正式构建、公开在线安装、从 v1.17.15 经公开更新源升级和完整卸载均通过。Pages 已同步正式附件链接。[v1.17.16 发布记录](releases/v1.17.16.md)
 
-本机当前没有有效 Authenticode 代码签名证书，GitHub Actions 也没有配置签名材料。证书启用后，正式 release.yml 工作流必须选择 `signed` 并从最终源码标签重建整套附件，复核代码签名、时间戳与签名收据，再执行正式安装、从稳定版起始的应用内公开更新和发布在线安装器验收。任何签名检查失败都必须保持发布步骤未执行。没有证书时只有正式发布明确选择 `unsigned` 才能产生未签名 Release，且说明需标出未签名限制。
-
-当前正式公开版本为 1.17.15。正式 Release 于 2026-12-27 公开，包含在线安装器、离线安装包、便携版、浏览器扩展和应用内更新附件。托管正式流水线 [#52076323110](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52076323110) 成功完成 Windows 与多架构网页版验证，托管公开在线安装验收 [#52087808415](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52087808415) 通过。发布后监控本机检查也已通过，完整状态见 [v1.17.15 发布记录](releases/v1.17.15.md)。`package-desktop.mjs` 强制禁止发布并拒绝其他发布模式，正式 Release 仍由最后独立的 GitHub 上传步骤创建。
+`package-desktop.mjs` 负责生成安装包。正式 Release 由 `release.yml` 的 GitHub 上传步骤创建。
 
 Windows 完整卸载需额外检查 electron-updater 在实际 `%LOCALAPPDATA%\helself-updater` 的缓存下载和恢复副本。发布验收让 NSIS 处理这项目录的清理，并在随后对同一目录实读断言为空。测试子进程传入资料隔离路径时，也需验证更新进程和安装器在同一个 `LOCALAPPDATA` 下使用各自路径，以免残留检查指向另一处缓存。
 
 当前分支的前端性能维护改动已进入 v1.17.14 公开附件。首页监控卡、资产详情、SSH 终端、命令面板、资产表单、邮件阅读器和设置分组改为按需加载，Markdown 解析器只在导入或保存 Markdown 内容时加载，文档编辑器、Recharts 图表和网页终端也在进入对应页面或面板时加载。桌面和网页版初始入口分别为 464.39 kB 和 464.34 kB，gzip 分别为 142.41 kB 和 142.39 kB，构建报告不再出现无效动态导入警告。文档列表壳约 13.52 kB，编辑器约 423.18 kB，图表约 345.83 kB，终端约 331.17 kB。
 
-更新器在下载失败或校验失败后清理无效安装包并保留可用版本信息，桌面更新页提供“重新下载”；安装准备或安装器启动失败时保留已校验载荷并提供“重试安装”。Windows 专用 `node scripts/updater-engine-integration.mjs` 使用真实 NSIS 更新引擎、隔离 HTTP 服务、Windows ACL 和已退出进程后重启的 Electron 进程，验证损坏包拒绝后重下、半途断线后重试、写入权限恢复后的安装重试、安装器启动错误后的重试、应用重启后恢复已校验更新缓存、并发请求合并和禁止降级。隔离载荷使用替代安装入口，完整安装升级与用户资料保留由安装验收脚本执行。源码提交 `eb0e81e` 已通过这两类 Windows 验收，包含 `ExecWait` 快捷方式 helper 修复后的重建包安装、首次启动、覆盖升级和卸载。v1.17.14 的独立公开在线链路验收仍在进行。[Windows 验收 #51892662937](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/51892662937)
+更新器在下载或校验失败后清理无效安装包并提供“重新下载”。安装准备或安装器启动失败时保留已校验载荷并提供“重试安装”。`node scripts/updater-engine-integration.mjs` 使用真实 NSIS 更新引擎、隔离 HTTP 服务、Windows ACL 和重启后的 Electron 进程，覆盖损坏包重下、断线重试、写入权限恢复、安装器启动重试、重启后恢复更新缓存、并发请求合并及禁止降级。更新恢复脚本使用替代安装入口。完整安装升级、资料保留和卸载由安装验收脚本检查。[Windows 验收 #51892662937](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/51892662937)
 
 ## 不发布的 Windows 安装验收
 
@@ -28,20 +26,18 @@ gh workflow run windows-validation.yml --repo addxiaoyi/HEL-SEIF --ref codex/com
 
 ## 产品主页与下载状态同步
 
-[GitHub Pages 下载页](https://addxiaoyi.github.io/HEL-SEIF/)使用 `site/` 下的模板和图片，版本、日期、更新摘要、安装包、插件及校验文件地址由最新已发布的 GitHub 正式版生成，不读取尚未发布的 `package.json` 版本。
+[GitHub Pages 下载页](https://addxiaoyi.github.io/HEL-SEIF/)使用 `site/` 下的模板和图片。版本、日期、更新摘要、安装包、插件及校验文件取自 GitHub 的最新正式版；发布说明首段用于官网下载摘要，优先说明用户能看到的变化和升级建议。
 
-`产品主页` 工作流在页面源码改动、Release 发布、编辑、删除或撤回，以及 `Windows 正式版` 流水线成功后自动部署，也支持手动运行。使用 `workflow_run` 接续自动发布，因为 `GITHUB_TOKEN` 创建的 Release 不会触发另一条 `release` 工作流。
+`产品主页` 工作流在页面源码改动、Release 发布、编辑、删除或撤回，以及 `Windows 正式版` 流水线完成后自动部署，也支持手动运行。使用 `workflow_run` 接续由 `GITHUB_TOKEN` 创建的 Release。发布后的验收或镜像推送失败时，官网仍以实际公开的正式版为准。
 
-构建时分页读取全部 Release，排除草稿和预发布，按 `published_at` 选出最新正式版。查询成功但没有正式版时，明确传入 JSON `null`，页面显示“尚无正式版”，不生成安装包直链。API 失败、JSON 损坏或选中正式版缺少完整附件时仍报错，不能用 `null` 掩盖错误；失败时保留现有线上站点。
+官网、监控和公开应用内更新验收统一使用 GitHub `/releases/latest`。官网先检查是否存在公开正式版，只有正式版列表为空时才渲染待发布页面。API 异常或正式版附件不完整时构建失败，线上站点保留上次部署。
 
 使用 Bash、GitHub CLI 和 jq 进行与工作流一致的本地预览：
 
 ```bash
 set -euo pipefail
 mkdir -p release
-gh api repos/addxiaoyi/HEL-SEIF/releases --paginate --slurp > release/pages-releases.json
-jq 'map(.[]) | map(select(.draft == false and .prerelease == false)) | sort_by(.published_at) | reverse | .[0] // null' \
-  release/pages-releases.json > release/pages-release.json
+gh api repos/addxiaoyi/HEL-SEIF/releases/latest > release/pages-release.json
 node --test scripts/build-site.test.mjs
 node scripts/build-site.mjs release/pages-release.json release/site
 ```
@@ -52,18 +48,16 @@ node scripts/build-site.mjs release/pages-release.json release/site
 
 ## 版本准备
 
-核对 package.json、package-lock.json 根版本、browser-extension/manifest.json 与 src/lib/changelog.ts 的当前版本均为 1.17.16。执行 `node scripts/write-changelog.mjs` 同步 CHANGELOG.md。`v1.17.13`、`v1.17.14` 和 `v1.17.15` 说明保留历史范围，`v1.17.16` 发布说明记录本轮构建与公开验收。目标标签 v1.17.16 不得早于正式 Windows 工作流创建，也不得指向未经 Windows 验收的提交。
+将 `package.json`、`package-lock.json` 根版本、`browser-extension/manifest.json` 和 `src/lib/changelog.ts` 更新到同一目标版本。执行 `node scripts/write-changelog.mjs` 同步 `CHANGELOG.md`。在对应版本说明中记录构建和公开验收。目标标签须指向包含正式 Windows 工作流且已通过 Windows 验收的提交。
 
 ## 必须验证
 
 ```bash
 npm ci
-npm --prefix services/identity-login ci --omit=dev --ignore-scripts
 npm run typecheck
 npm run lint
 npm run i18n:check
 npm test
-npm --prefix services/identity-login test
 npm run desktop:build
 node scripts/agent-integration.mjs
 node scripts/ai-subscription-integration.mjs
@@ -92,11 +86,11 @@ npm run extension:build
 
 打包脚本将主进程及编译后的界面放入系统临时目录中的独立暂存区，使用仓库锁文件版本安装 `ssh2`、`electron-updater`、`imapflow`、`openai`、`minisearch`、`nodemailer`、`mailparser`、`html-to-text`、`sanitize-html`、`unified`、`remark-parse`、`remark-gfm`、`js-yaml`、`@noble/hashes` 及其运行依赖（清单在 `scripts/package-stage.mjs`，主进程新引用的第三方包没有加入清单时打包会直接报错），再通过 electron-builder 内置的目录遍历器收集依赖，避免将网页构建工具装进桌面包。暂存区先解析真实路径，npm 子进程只通过工作目录定位项目，避免 macOS 符号链接路径与 `--prefix` 解析不一致。排除可选原生加速模块，SSH 使用库自带的 JavaScript 实现；无需 Visual Studio 编译环境。复用本机已安装的同版本 Electron，输出到 `release/v版本号/`；构建结束清理暂存区。
 
-安装包生成后检查版本和包内容，运行 `node scripts/release-smoke.mjs release/v1.17.16/win-unpacked/Helself.exe` 和 `node scripts/packaged-profile-integration.mjs release/v1.17.16/win-unpacked/Helself.exe` 验证打包程序及资料重启保留。这些脚本使用独立临时数据目录，不修改日常资料；完整试装仍交给一次性 Windows runner。
+安装包生成后检查版本和包内容。将本次构建目录下的 `win-unpacked/Helself.exe` 分别传给 `node scripts/release-smoke.mjs` 和 `node scripts/packaged-profile-integration.mjs`，验证打包程序及重启后资料保留。脚本使用独立临时数据目录，完整试装在一次性 Windows runner 上进行。
 
-记录最终源码提交、各命令的实际结果、签名状态及尚未验收的边界。输出目录为 `release/v1.17.16/`，安装器、在线载荷、便携版和更新元数据必须来自同一批构建。不得沿用旧构建的大小、摘要或测试数量。
+记录最终源码提交、各命令的实际结果、签名状态及尚未验收的边界。输出目录为 `release/v版本号/`。安装器、在线载荷、便携版和更新元数据必须来自同一批构建，记录该批次的附件大小和验收结果。
 
-发布时显式选择源码、文档和必要资源，不提交临时截图、日志、用户数据或运行目录。先检查待选提交的 Windows、网页、安装器与应用内更新验收，再由正式流程创建 `v1.17.16` 标签和对应 Release，上传同一构建批次的 `Helself-1.17.16-setup.exe`、在线引导器、便携版 ZIP、浏览器扩展包、`latest.yml`、blockmap、`WINDOWS-SIGNATURES.json` 与 `SHA256SUMS.txt`。创建 Release 后检查公开下载、Pages 版本展示和 Windows 公开升级验收。
+发布提交包含源码、文档和必要资源。先确认 Windows、网页、安装器和应用内更新验收结果，再为验收通过的提交创建版本标签。手动运行 Windows 正式版工作流，传入现有标签，由工作流上传同一批构建的离线安装包、在线引导器、便携版 ZIP、浏览器扩展包、`latest.yml`、blockmap、`WINDOWS-SIGNATURES.json` 和 `SHA256SUMS.txt`。发布后检查公开下载、Pages 版本展示和 Windows 公开升级。
 
 1.3.1 的 Windows 正式发布流水线额外运行 `passwords-desktop-integration.mjs` 验证实际打包程序的 CSV、加密库、后台资产同步、锁库与文档保存，并在 `extension:build` 后运行 `browser-companion-integration.mjs` 加载真实扩展，覆盖原生表单整页导航、多账号填写与文档提示。依赖中文界面标签的 Electron 测试必须显式设置 `locale: "zh-CN"`，不能依赖开发机的系统语言。测试只使用独立临时资料和合成账号，不读取真实浏览器密码库；真实浏览器原生 CSV 导入结果与第三方在线文档兼容性应单独记录。
 
@@ -106,7 +100,7 @@ npm run extension:build
 
 首次公开仓库时检查可达历史、截图和附件，不只扫描当前目录。确认源码许可证及第三方声明，排除用户数据、真实邮箱、Token、回调链接及个人浏览器截图。历史中已存在的信息不能靠删除当前文件解决，历史处理和仓库可见性变化应由维护者明确决定。
 
-Windows 正式发布仅由手动运行 `release.yml` 创建；推送标签不会隐式启动发布。流水线默认要求可信 Authenticode 签名；只有明确选择 `signing_mode=unsigned` 才会放行未签名附件，并记录所有目标文件的 `NotSigned` 状态。当前没有可用签名证书或 `HELSELF_SIGN_CERT_BASE64`、`HELSELF_SIGN_CERT_PASSWORD`、`HELSELF_SIGN_CERT_SHA1` 配置。v1.17.15 已按显式 `signing_mode=unsigned` 发布。下一正式版启用签名时，需要配置受信任证书并重跑安装、升级、应用内更新和卸载验收。证书私钥与密码不得写入仓库。
+Windows 正式发布通过手动运行 `release.yml` 创建。工作流默认要求可信 Authenticode 签名。发布未签名附件需明确选择 `signing_mode=unsigned`，在发布说明标明签名状态，工作流会登记各目标文件的 `NotSigned` 状态。v1.17.16 按该模式发布。启用可信签名时，请配置受信证书，从最终源码标签重建整套附件，复核签名、时间戳和签名收据，再复验在线和离线安装、覆盖升级、公开应用内更新及卸载。签名检查通过后才可上传附件。证书私钥与密码存入专用密钥存储。
 
 ## 1.17.2 原生在线安装器
 
@@ -142,15 +136,17 @@ Windows 正式发布仅由手动运行 `release.yml` 创建；推送标签不会
 
 ## 公开发布后监控
 
-`.github/workflows/release-monitor.yml` 每六小时、Release 发布或编辑后，以及 Windows 正式版流水线成功后检查最新正式版。它核对 Release 附件集合与公开下载响应、`latest.yml` 的版本和 Windows 更新目标、产品首页及使用指南的响应与在线安装器入口。在线引导器会完整读取并核对字节数，较大的附件用 HEAD 请求核对公开响应和长度，避免定时任务重复下载整份离线程序。
+`公开发布状态检查` 在默认分支每六小时及产品主页成功部署后检查最新正式版，也支持手动触发。它核对公开附件响应、`latest.yml` 的版本与更新目标、首页下载和签名校验链接，以及指南到下载区的入口。在线引导器会完整读取并核对字节数，大附件通过 HEAD 请求检查响应和长度。
 
 此检查只记录当前公开资源可达性，不采集个人 IP、设备、账户、登录或更新会话。GitHub 公开汇总下载计数可以作为粗略发布趋势，不能区分用户，也不等于安装成功；登录失败、实际更新失败与自托管实例启动错误没有隐私安全的现成遥测通道，仍需用户主动反馈或由管理员在本机查看日志。
 
-维护分支中的公开更新验收工作流可以通过 `public_update_from=v1.17.14` 启动。工作流按指定正式 Release 下载基线安装包，再下载源码版本 Release 的安装包与 `latest.yml`，以隔离的当前用户资料真实执行 electron-updater 检查、下载、完整性验证、NSIS 升级和新版本首次启动。安装前资料中写入唯一文档标记，升级后重新读取确认保留；卸载后分别记录程序、注册、快捷方式、协议、通知、自启及更新缓存的原始状态，再清理专用 profile、下载和临时文件。记录若显示 updater cache 在卸载后仍存在，应如实列为卸载器残留，不能只凭验收脚本随后删除而判定卸载已清理。
+Windows Release 上传后，正式流水线用本次标签启动公开在线安装验收。如果该版本是 GitHub 最新正式版，且有更早的公开正式版，就从版本号最接近的旧版自动执行应用内升级、首次启动、资料保留和卸载复验。验收日志附在对应运行中。手动重跑在线安装时指定 `tag`，重跑公开更新时设置 `public_feed=true` 并指定 `release_tag` 和 `base_tag`。v1.17.16 从公开 v1.17.15 升级的记录见 [#52264946111](https://github.com/addxiaoyi/HEL-SEIF/actions/runs/52264946111)。
 
-2026-12-26 11:33 UTC 本机检查 v1.17.14 时，八项附件响应、latest.yml 与首页和指南链接均通过。
+## 网页版镜像发布
 
-此前本地 `node scripts/release-monitor.mjs` 已检查通过 v1.17.14 八项公开附件、更新元数据及主页和指南链接。2026-12-26 09:23 UTC 的复跑在请求 GitHub 附件 CDN 时连续三次遇到连接超时，随后 11:33 UTC 重跑全部通过。
+正式流水线先推送 amd64 和 arm64 的版本镜像，再确认该版本仍为 GitHub 最新正式版，随后把已推送的镜像标记为 `latest`。手动运行 `网页版镜像` 只重建指定正式版本。需要固定版本部署时，见[网页版部署指南](WEB.md#用-docker-部署推荐)。
+
+2026-12-26 09:23 UTC 本机检查 v1.17.14 时，GitHub 附件 CDN 连续三次连接超时。11:33 UTC 复查八项附件、更新元数据、首页和指南链接均通过。
 
 ## 1.4.0 应用内更新验证
 
@@ -203,7 +199,7 @@ node scripts/usage-live-chart-integration.mjs
 
 1.5.2 插件仅同步版本号与下载包名，没有新增插件功能。版本一致性检查应确认 `package.json`、锁文件根版本和 `packages[""].version`、扩展清单与首条更新日志一致；锁文件依赖版本不作整体替换。
 
-## 1.6.0 身份、账号与社区反馈验证
+## 1.6.0 身份、账号与社区反馈验证（历史记录）
 
 开发预览运行后检查 Markdown 源码、GFM 预览、转换确认、原文导出及重载；文档账号提取检查候选修改、多选、锁库失效、同站多账号与来源文档关联。界面回归命令如下：
 
@@ -215,42 +211,17 @@ node scripts/wxpusher-ui-integration.mjs
 node scripts/page-scroll-integration.mjs
 ```
 
-运行 `node scripts/identity-totp-desktop-integration.mjs release/v1.6.0/win-unpacked/Helself.exe` 验证隔离正式程序中的身份授权、本人帖子全文与账号提取、TOTP 和锁库链路。通过测试进程替换网络与系统浏览器调用，不读取真实身份或向论坛发送授权信息，并明确关闭测试资料的本机日志采集。省略程序参数会启动源码主进程，不能替代打包程序检查。
+当时的 Windows 验收覆盖身份授权、本人帖子全文、账号提取、动态验证码和锁库。测试使用隔离资料和合成网络响应。身份专用脚本已随集成退役。
 
-`npm test` 包含身份回调与缓存、TOTP、文档账号提取、采集周期、Markdown 源码、服务资产、WxPusher 和打包暂存目录回归。检查服务器仅手动模式不自动连接，切换周期后复用相应缓存；本机 Token 监控不随之停止。WxPusher 只用合成响应验证请求格式与失败处理，不向真实接收目标发送测试消息。
-
-Linux.do 的真实 OAuth 需要账户持有人在软件里配置自己的 Connect 应用并授权。公开帖子访问还取决于论坛权限与网络策略，HTTP 403 必须原样解释为请求被拒，不能绕过或宣称取得私有帖子。发布记录应分别列出协议测试与真实账号验证范围。
+当时的回归覆盖身份回调与缓存、动态验证码、文档账号提取、采集周期、Markdown 源码、服务资产、WxPusher 和打包暂存目录。
 
 macOS 的 Apple Silicon / Intel 构建由「macOS 打包检查」工作流验证，成功后仅产生未签名测试 ZIP。具体命令、路径与限制见 [macOS 构建说明](MAC-BUILD.md)。没有实际工作流结果时，不填写 macOS 构建通过；Windows 测试不能替代 macOS 构建、运行、签名或公证验证。
 
 1.6.0 发布附件使用 `Helself-1.6.0-setup.exe` 和 `Helself-1.6.0-browser-extension.zip`，插件目录为 `helself-browser-extension`。仓库、Pages 下载页、更新源和新附件统一使用Helself。内部安装身份、原用户目录和已有协议用于升级兼容，不随外部品牌更名而随意修改；历史附件名与历史验证结果保持事实原状。
 
-## 1.7.0 主身份登录与兼容验证
+## 1.7.0 主身份登录与兼容验证（历史记录）
 
-本版将 Linux.do 新登录入口移到首次设置和个人资料，普通用户通过统一登录服务绑定主身份，不再在密钥库里填写 Connect 应用配置。以上 1.6.0 章节保留当时的入口和验证事实，不作为当前主身份登录步骤。
-
-开发预览运行时验证首次设置、个人资料、同步选择、改绑确认、退出、帖子失败重试及窄窗口布局：
-
-```bash
-node scripts/main-identity-ui-integration.mjs
-```
-
-正式包生成后，验证实际 Electron 程序中的主身份链路，同时保留旧身份与 TOTP 兼容回归：
-
-```bash
-node scripts/main-identity-desktop-integration.mjs release/v1.7.0/win-unpacked/Helself.exe
-node scripts/identity-totp-desktop-integration.mjs release/v1.7.0/win-unpacked/Helself.exe
-```
-
-两个桌面脚本都以第一个参数指定实际可执行文件，通过 `--user-data-dir` 使用独立临时资料，检查运行的是打包程序，并关闭测试资料的本机用量扫描。省略程序参数会启动源码主进程，不能替代正式包验收。
-
-`main-identity-desktop-integration.mjs` 使用真实 Electron、本机随机端口回调和系统安全存储；外部登录服务、论坛响应和系统浏览器调用使用合成样本。检查未创建密钥库时可预览身份但不跳过主密码设置，锁库状态可刷新主身份，昵称／头像同步与缺失头像可重启恢复，界面与普通资料不返回登录凭据，帖子全文保存不创建虚构账号关联，以及退出后清除凭据、帖子缓存但保留身份和文档。
-
-`identity-totp-desktop-integration.mjs` 在本版用于历史身份兼容：通过保留的旧接口准备身份记录，检查已有账号的资料维护、本人帖子全文、文档账号提取、TOTP 与锁库，并确认密钥库没有新的「导入身份」入口。它不替代主身份登录验证，也不表示普通用户仍需自己申请 Connect 应用。
-
-本次 `npm test` 已通过 913 项测试（820 项 Node 测试、93 项 TypeScript 测试），失败、取消和跳过均为 0。新增回归覆盖统一登录服务、桌面主身份与个人资料同步；测试数量只记录本次实际结果，后续修改应重新运行并更新对应发布记录。
-
-截至 2026 年 10 月 9 日，公网 `https://auth.allinsong.top/healthz` 已返回 `configured: true`，`POST /v1/login/start` 已返回 HTTP 200，并核对官方授权地址、`https://auth.allinsong.top/oauth/linuxdo/callback` 回调和 S256 PKCE。随后已通过用户本人发起的真实授权与绑定，本机已连接状态、邮箱和等级字段已核对；没有公开其账号信息。未提供可用头像时继续保留本地头像，不能据此宣称任意头像或受限帖子均可读取。协议测试与真实 OAuth 结果必须分别记录，不发布完整授权链接、应用密钥或服务凭据。
+1.7.0 曾在首次设置和个人资料中提供 Linux.do 登录。该版发布时，913 项自动化测试通过。打包程序用合成响应验证授权、锁库、资料同步、保存帖子及退出流程。另由账户持有人于 2026 年 10 月 9 日完成一次真实授权与绑定。
 
 1.7.0 安装包、更新元数据、下载页和扩展版本保持一致，附件使用 `Helself-1.7.0-setup.exe` 与 `Helself-1.7.0-browser-extension.zip`。插件本版只同步版本号。升级继续保留原数据目录及 1.6.0 密钥库身份资产，不把旧账号自动迁移为主身份；主身份使用独立系统加密文件，登录不能代替本地主密码。
 

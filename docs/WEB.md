@@ -31,6 +31,8 @@ docker run -d --name helself --restart unless-stopped -p 8848:8848 \
 
 升级：`docker compose pull && docker compose up -d`。想从源码构建镜像：克隆仓库后运行 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`。
 
+需要固定版本时，在 Compose 目录的 `.env` 中设置 `HELSELF_WEB_VERSION=1.17.16`（版本号不含 `v`），再执行相同的拉取和启动命令。普通与 HTTPS 配置都使用该设置；直接运行 `docker run` 时，把镜像地址中的 `:latest` 换成所需版本标签。
+
 > 从旧版本升级：请检查 Compose 的挂载配置，确保原有资料目录仍挂载到容器内的 `/data`，避免启动到空目录。配置项使用 `HELSELF_*` 环境变量，资料文件不需要转换。
 
 浏览器打开 `http://服务器地址:8848`，第一次会进入「创建网页版账号」：填写日志里的**设置口令**、用户名和登录密码（至少 10 位）。设置口令只能用一次，用来防止别人抢先注册你的实例。

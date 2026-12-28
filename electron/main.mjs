@@ -66,16 +66,9 @@ import {
   NotificationTracker,
 } from "./services/notifications.mjs";
 import { AgentService } from "./services/agent-service.mjs";
-import { ProfileService } from "./services/profile.mjs";
-import {
-  createImageNormalizer,
-  normalizeSnapshotImages,
-  inspectRaster,
-} from "./services/image-data.mjs";
+import { LEGACY_PROFILE_FILE, ProfileService } from "./services/profile.mjs";
+import { createImageNormalizer, normalizeSnapshotImages } from "./services/image-data.mjs";
 import { AiAccounts } from "./services/ai-accounts.mjs";
-import { IdentityAccounts } from "./services/identity-accounts.mjs";
-import { MainIdentityService } from "./services/main-identity.mjs";
-import { identityPostsDocument } from "./services/identity-documents.mjs";
 import { AccountTotp } from "./services/account-totp.mjs";
 import { DocumentAccountImports } from "./services/document-account-imports.mjs";
 import { parseDocumentAccounts } from "./services/document-accounts.mjs";
@@ -157,8 +150,6 @@ let nativeTerminals = null;
 let metrics;
 let agent;
 let aiAccounts;
-let identities;
-let mainIdentity;
 let accountTotp;
 let documentAccounts;
 let mailboxes;
@@ -252,8 +243,9 @@ function lockVault() {
 
 function assertPublicVaultRecord(id) {
   if (typeof id !== "string" || !id) throw new Error("凭据标识不正确。");
-  if (["identity-config:", "identity-auth:", "totp:"].some((prefix) => id.startsWith(prefix)))
-    throw new Error("请通过身份或动态验证码面板管理此凭据。");
+  if (["identity-config:", "identity-auth:"].some((prefix) => id.startsWith(prefix)))
+    throw new Error("旧版授权记录仅供备份兼容。");
+  if (id.startsWith("totp:")) throw new Error("请通过动态验证码面板管理此凭据。");
   if (id === "notification:mail-push") {
     throw new Error("请通过邮件推送设置管理此凭据。");
   }
@@ -376,6 +368,44 @@ async function publishBrowserAssets(assets) {
     currentSnapshot = next;
   });
   emit("passwords:changed", assets);
+}
+
+async function recoverLegacyAccounts() {
+  const assertCurrent = unlockedSession();
+  const records = await vault.readAll("identity-auth:");
+  assertCurrent();
+  const existing = new Set((currentSnapshot.secrets ?? []).map(({ id }) => id));
+  const assets = [];
+  const clip = (value, limit) => (typeof value === "string" ? value.slice(0, limit) : "");
+  for (const [key, record] of Object.entries(records)) {
+    const id = key.slice("identity-auth:".length);
+    const saved = record?._asset;
+    if (existing.has(id) || record?.assetId !== id || saved?.id !== id) continue;
+    if (saved.kind !== "account" || typeof saved.name !== "string") continue;
+    // An interrupted import could leave account metadata only in the old vault record.
+    assets.push({
+      id,
+      kind: "account",
+      name: clip(saved.name, 300),
+      hint: "",
+      value: "",
+      notes: clip(saved.notes, 10_000),
+      lastRotated: clip(saved.lastRotated, 40),
+      status: ["online", "warning", "offline"].includes(saved.status) ? saved.status : "online",
+      tags: Array.isArray(saved.tags)
+        ? saved.tags
+            .filter((tag) => typeof tag === "string")
+            .slice(0, 100)
+            .map((tag) => tag.slice(0, 100))
+        : [],
+      ...(typeof saved.folderId === "string" ? { folderId: saved.folderId.slice(0, 200) } : {}),
+    });
+  }
+  await publishBrowserAssets(assets);
+  const legacyRecords = Object.keys(records);
+  if (legacyRecords.length) await vault.removeMany(legacyRecords);
+  const configs = (await vault.list()).filter((id) => id.startsWith("identity-config:"));
+  if (configs.length) await vault.removeMany(configs);
 }
 
 function unlockedSession() {
@@ -678,66 +708,6 @@ function registerIpc() {
   accountTotp = new AccountTotp({ vault, getAssets: () => currentSnapshot });
   for (const method of ["status", "configure", "code", "remove"])
     handle("totp:" + method, (...args) => accountTotp[method](...args));
-  identities = new IdentityAccounts({
-    vault,
-    fetchImpl: (...args) => net.fetch(...args),
-    openExternal: (url) => shell.openExternal(url),
-    getAssets: () => currentSnapshot,
-  });
-  for (const method of [
-    "config",
-    "configure",
-    "start",
-    "status",
-    "cancel",
-    "get",
-    "refresh",
-    "loadPosts",
-    "disconnect",
-  ])
-    handle("identities:" + method, (...args) => identities[method](...args));
-  handle("identities:commit", (input) =>
-    enqueueAssets(async () => {
-      const assertCurrent = unlockedSession();
-      if (
-        input?.folderId &&
-        !currentSnapshot.secretFolders?.some((folder) => folder.id === input.folderId)
-      )
-        throw new Error("所选分组已不存在，请重新选择。");
-      const result = await identities.commit(input);
-      assertCurrent();
-      recoveredAccounts.set(result.asset.id, result.asset);
-      const before = currentSnapshot;
-      const existing = before.secrets?.find((item) => item.id === result.asset.id);
-      const asset = existing ? { ...existing, identityProvider: "linuxdo" } : result.asset;
-      const next = {
-        ...before,
-        secrets: existing
-          ? before.secrets.map((item) => (item.id === asset.id ? asset : item))
-          : [...(before.secrets ?? []), asset],
-      };
-      await writeJson(dataFile(), { state: next, version: 0 });
-      currentSnapshot = next;
-      emit("assets:changed", { before, snapshot: next });
-      assertCurrent();
-      return { ...result, asset };
-    }),
-  );
-  handle("identities:save-posts", async (input) => {
-    const assertCurrent = unlockedSession();
-    const account = await identities.get(input?.assetId);
-    assertCurrent();
-    const result = await identities.readPosts(input?.assetId, input?.postIds, {
-      force: input?.force === true,
-    });
-    assertCurrent();
-    if (!result.items.length) return { documentId: null, imported: 0, errors: result.errors };
-    const doc = identityPostsDocument(account, result.items);
-    const saved = await documents.save(doc, { assertCurrent });
-    emit("documents:changed", { document: saved });
-    assertCurrent();
-    return { documentId: saved.id, imported: result.items.length, errors: result.errors };
-  });
   browserPasswords = new BrowserPasswords({
     vault,
     getAssets: () => currentSnapshot.secrets ?? [],
@@ -849,70 +819,20 @@ function registerIpc() {
     }
     return { count: result.count };
   });
-  mainIdentity = new MainIdentityService({
-    file: join(app.getPath("userData"), "main-identity.enc"),
-    safeStorage,
-    fetchImpl: (...args) => net.fetch(...args),
-    openExternal: (url) => shell.openExternal(url),
-    normalizeImage: (value) => {
-      if (value === "" || value === null || value === undefined) return "";
-      const match =
-        typeof value === "string" &&
-        /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
-      if (!match || value.length > 1_500_000) throw new Error("身份头像格式无效或文件过大。");
-      const bytes = Buffer.from(match[2], "base64");
-      if (bytes.length > 1024 * 1024 || bytes.toString("base64") !== match[2])
-        throw new Error("身份头像格式无效或文件过大。");
-      const size = inspectRaster(bytes, match[1]);
-      const image = nativeImage.createFromBuffer(bytes);
-      if (image.isEmpty()) throw new Error("身份头像无法解码。");
-      const ratio = Math.min(1, 512 / Math.max(size.width, size.height));
-      const normalized = image.resize({
-        width: Math.max(1, Math.round(size.width * ratio)),
-        height: Math.max(1, Math.round(size.height * ratio)),
-        quality: "best",
-      });
-      return normalizeImage(`data:image/png;base64,${normalized.toPNG().toString("base64")}`);
-    },
-  });
-  for (const method of [
-    "get",
-    "availability",
-    "start",
-    "status",
-    "cancel",
-    "bind",
-    "preferences",
-    "refresh",
-    "disconnect",
-    "loadPosts",
-  ])
-    handle("main-identity:" + method, (...args) => mainIdentity[method](...args));
-  handle("main-identity:save-posts", async (input) => {
-    const identity = await mainIdentity.get();
-    const session = mainIdentity.captureSession();
-    const assertCurrent = () => mainIdentity.assertCurrent(session);
-    assertCurrent();
-    const result = await mainIdentity.readPosts(input?.postIds, { force: input?.force === true });
-    assertCurrent();
-    if (!result.items.length) return { documentId: null, imported: 0, errors: result.errors };
-    const doc = identityPostsDocument({ profile: identity.profile }, result.items);
-    // 主身份不属于账号资产，不能创建指向不存在账号的文档关联。
-    doc.bindings = [];
-    const saved = await documents.save(doc, { assertCurrent });
-    emit("documents:changed", { document: saved });
-    return { documentId: saved.id, imported: result.items.length, errors: result.errors };
-  });
   const profile = new ProfileService(
     join(app.getPath("userData"), "profile.json"),
     vault,
     normalizeImage,
+    join(app.getPath("userData"), LEGACY_PROFILE_FILE),
+    safeStorage,
   );
-  profile.setIdentitySource(mainIdentity);
   handle("profile:get", () => profile.get());
   handle("profile:save", async (value) => {
     const result = await profile.save(value);
-    if (vault.unlocked) await publishBrowserAssets(await browserPasswords.managedAssets());
+    if (vault.unlocked) {
+      await publishBrowserAssets(await browserPasswords.managedAssets());
+      await recoverLegacyAccounts();
+    }
     return result;
   });
   aiAccounts = new AiAccounts({
@@ -1569,7 +1489,7 @@ function registerIpc() {
   handle("vault:unlock", async (master) => {
     const result = await vault.unlock(master);
     await publishBrowserAssets(await browserPasswords.managedAssets());
-    await publishBrowserAssets(await identities.managedAssets());
+    await recoverLegacyAccounts();
     return result;
   });
   handle("vault:lock", lockVault);
@@ -1593,16 +1513,11 @@ function registerIpc() {
   });
   handle("vault:remove", async (id) => {
     assertPublicVaultRecord(id);
-    if (id.startsWith("account:secret-linuxdo-")) {
-      await identities.remove(id.slice("account:".length));
-      recoveredAccounts.delete(id.slice("account:".length));
-      return;
-    }
     if (id.startsWith("account:")) {
       const assetId = id.slice("account:".length);
-      const result = await vault.removeMany([id, `totp:${assetId}`]);
+      const removed = await vault.removeMany([id, `totp:${assetId}`, `identity-auth:${assetId}`]);
       recoveredAccounts.delete(assetId);
-      return result;
+      return removed;
     }
     return vault.remove(id);
   });
@@ -1878,8 +1793,6 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on("before-quit", () => {
     stopPrivateTasks();
-    identities?.stop();
-    mainIdentity?.stop();
     documentAccounts?.stop();
     void extensionBridge?.stop();
     quitting = true;

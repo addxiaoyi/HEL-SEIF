@@ -57,16 +57,15 @@
           </p>
           <div class="actions">
             <!-- IF_PUBLISHED -->
-            <a class="button primary" href="{{INSTALLER_URL}}">下载 Windows 版 <span>↓</span></a>
+            <a class="button primary" href="#download">下载 Windows 版 <span aria-hidden="true">↓</span></a>
             <!-- END_IF_PUBLISHED -->
             <!-- IF_UNPUBLISHED -->
             <a class="button primary" href="{{RELEASE_URL}}">关注版本发布 <span>↗</span></a>
             <!-- END_IF_UNPUBLISHED -->
-            <a class="button" href="./guide.html">阅读使用指南</a
-            ><a class="button" href="https://github.com/addxiaoyi/HEL-SEIF">★ Star on GitHub</a>
+            <a class="button" href="./guide.html">阅读使用指南</a>
           </div>
           <!-- IF_PUBLISHED -->
-          <p class="fine">Windows x64 · v{{VERSION}} · {{INSTALLER_SIZE}} · 另有免安装便携版</p>
+          <p class="fine">Windows x64 · v{{VERSION}} · 在线、离线与便携版</p>
           <!-- END_IF_PUBLISHED -->
           <!-- IF_UNPUBLISHED -->
           <p class="fine">安装包与浏览器插件待发布；当前可查看源码和使用指南。</p>
@@ -318,7 +317,7 @@
             >
             <a class="download-option" href="{{INSTALLER_URL}}"
               ><strong>Windows 离线安装包 <span aria-hidden="true">↓</span></strong
-              ><span>x64 · {{INSTALLER_SIZE}} · 支持覆盖升级与应用内更新</span></a
+              ><span>x64 · {{INSTALLER_SIZE}} · 提前下载，安装时无需联网</span></a
             >
             <a class="download-option" href="{{PORTABLE_URL}}"
               ><strong>Windows 便携版 <span aria-hidden="true">↓</span></strong
@@ -329,10 +328,12 @@
               ><span>Chrome / Edge · 账号建议、填写与网页文档保存</span></a
             >
             <p class="release-links">
-              <a href="{{CHECKSUM_URL}}">SHA256 校验文件</a
-              ><a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/USER-GUIDE.md"
-                >安装与使用教程 ↗</a
-              ><a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/MAC-BUILD.md"
+              <!-- IF_SIGNATURES -->
+              <a href="{{SIGNATURES_URL}}">Windows 签名状态</a>
+              <!-- END_IF_SIGNATURES -->
+              <a href="{{CHECKSUM_URL}}">SHA256 校验文件</a>
+              <a href="./guide.html#install">安装与升级指南</a>
+              <a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/docs/MAC-BUILD.md"
                 >macOS 测试版说明 ↗</a
               >
             </p>
@@ -416,8 +417,8 @@
         <details>
           <summary>安装时为什么会有系统提示？</summary>
           <p>
-            目前 Windows 安装包没有代码签名。请从本仓库 Releases 下载，并对照随版本提供的 SHA256
-            校验文件。升级前建议在「设置 → 数据」创建一次加密备份。
+            Windows 可能弹出权限确认或发布者提示。请在<a href="#download">下载区</a>对照同版的 SHA256 校验文件，并查看该版本提供的签名记录。
+            如果校验值与清单不一致，请停止安装并重新下载。
           </p>
         </details>
       </section>
@@ -426,10 +427,10 @@
         <div class="wrap">
           <img src="./favicon.svg?v={{ASSET_REVISION}}" width="72" height="72" alt="" />
           <h2>少找一会儿，多做一点。</h2>
-          <p>如果Helself解决了你的一个小麻烦，欢迎给项目一颗 Star，或者提一个让它更顺手的建议。</p>
+          <p>遇到使用问题或有改进建议，可以通过 GitHub Issues 反馈。</p>
           <div class="actions">
             <!-- IF_PUBLISHED -->
-            <a class="button primary" href="{{INSTALLER_URL}}">下载并开始使用 ↓</a>
+            <a class="button primary" href="#download">查看下载选项 <span aria-hidden="true">↓</span></a>
             <!-- END_IF_PUBLISHED -->
             <!-- IF_UNPUBLISHED -->
             <a class="button primary" href="{{RELEASE_URL}}">关注版本发布 ↗</a>
@@ -440,10 +441,9 @@
       </section>
     </main>
     <footer class="wrap site-footer">
-      <span>Helself · Made by addxiaoyi · MIT</span
+      <span>Helself · MIT</span
       ><a href="https://github.com/addxiaoyi/HEL-SEIF/blob/main/CHANGELOG.md">更新日志 ↗</a
       ><a href="https://github.com/addxiaoyi/HEL-SEIF">查看源码 ↗</a
-      ><a href="https://linux.do/">社区友链 · LINUX DO ↗</a>
     </footer>
   </body>
 </html>

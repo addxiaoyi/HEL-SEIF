@@ -7,7 +7,7 @@
 # 想从源码构建：docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 services:
   helself:
-    image: ghcr.io/addxiaoyi/helself-web:latest
+    image: ghcr.io/addxiaoyi/helself-web:${HELSELF_WEB_VERSION:-latest}
     container_name: helself
     restart: unless-stopped
     # 只在本机访问时改成 "127.0.0.1:8848:8848"；要给别的设备用，请放在 HTTPS 反向代理后面。

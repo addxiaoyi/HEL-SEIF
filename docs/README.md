@@ -8,7 +8,7 @@
 | [桌面与网页同步](SYNC.md)          | ZSP 同步协议：配对、认证、合并与威胁模型        |
 | [AI 服务授权](AI-ACCOUNTS.md)      | OpenAI、Claude、Grok、Gemini 订阅账号与额度来源 |
 | [模型与本地 RAG](AGENT-RAG.md)     | 模型接入、本地知识库与可审阅的修改建议          |
-| [主身份登录](MAIN-IDENTITY.md)     | Linux.do 主身份、资料同步与本人帖子             |
+| [个人资料与旧版数据](MAIN-IDENTITY.md) | 本机姓名、头像与旧版资料恢复                 |
 | [邮箱工作台](MAIL-WORKSPACE.md)    | 文件夹收纳、IMAP 阅读、SMTP 写信                |
 | [浏览器插件](BROWSER-EXTENSION.md) | 密码迁移、账号建议与网页文档保存                |
 | [云服务与探针](CLOUD-PROBE.md)     | Helself探针的部署与连接                            |

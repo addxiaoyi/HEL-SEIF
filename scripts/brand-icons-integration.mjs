@@ -41,7 +41,7 @@ try {
     if ((await page.locator("html").getAttribute("data-theme")) !== theme)
       await page.getByRole("button", { name: "切换主题外观", exact: true }).click();
     await page.waitForFunction((value) => document.documentElement.dataset.theme === value, theme);
-    // 透明标记：立柱跟随文字颜色，核心是固定品牌亮绿（见 src/lib/brand-mark.mjs）。
+    // 透明标记：主拼块跟随主题文字颜色，副拼块保留暖陶红（见 src/lib/brand-mark.mjs）。
     const logo = page.locator("[data-brand-mark]").first();
     const fills = await logo
       .locator("rect, circle")
@@ -54,7 +54,7 @@ try {
           .map(Number) ?? [];
       return channels.length === 3 && Math.max(...channels) - Math.min(...channels) >= 35;
     });
-    assert.ok(chromatic, `${theme} 主题 Logo 应保留品牌亮绿核心，实际为 ${fills.join(", ")}`);
+    assert.ok(chromatic, `${theme} 主题 Logo 应保留暖色副拼块，实际为 ${fills.join(", ")}`);
     const frame = fills[0];
     const frameChannels =
       frame
@@ -64,7 +64,7 @@ try {
     const frameLuma = frameChannels.reduce((sum, value) => sum + value, 0) / frameChannels.length;
     assert.ok(
       theme === "light" ? frameLuma < 110 : frameLuma > 150,
-      `${theme} 主题立柱应跟随主题文字颜色，实际为 ${frame}`,
+      `${theme} 主题主拼块应跟随主题文字颜色，实际为 ${frame}`,
     );
     colors.push({ theme, fills });
     await page.screenshot({

@@ -1061,9 +1061,6 @@ function persist(
         name: form.name,
         folderId: form.folderId ?? previous?.folderId,
         kind: (form.kind as Secret["kind"]) || "api",
-        ...(previous?.identityProvider && form.kind === previous.kind
-          ? { identityProvider: previous.identityProvider }
-          : {}),
         hint: form.hint,
         // Kept empty on purpose: the real value is in the vault.
         value: "",

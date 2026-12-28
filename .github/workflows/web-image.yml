@@ -1,11 +1,14 @@
 name: 网页版镜像
-# 正式版发布时由 release.yml 调用；也可以手动为已有标签重新构建并推送镜像。
+# 手动重建只覆盖指定版本；正式发布可单独推进 latest。
 on:
   workflow_call:
     inputs:
       tag:
         required: true
         type: string
+      promote_latest:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       tag:
@@ -21,16 +24,29 @@ jobs:
     timeout-minutes: 30
     env:
       HELSELF_RELEASE_TAG: ${{ inputs.tag }}
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+      image_ref: ${{ steps.image.outputs.image }}@${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
       - name: 校验版本标签
+        id: image
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          [[ "$HELSELF_RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           version=$(node -p "require('./package.json').version")
           test "v$version" = "$HELSELF_RELEASE_TAG"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$HELSELF_RELEASE_TAG" |
+            jq -e --arg tag "$HELSELF_RELEASE_TAG" '.tag_name == $tag and .draft == false and .prerelease == false' > /dev/null
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/helself-web"
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/helself-web" >> "$GITHUB_ENV"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - name: 构建并检查镜像
@@ -54,16 +70,44 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: 推送多架构镜像
+        id: push
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ env.IMAGE }}:${{ env.VERSION }}
-            ${{ env.IMAGE }}:latest
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.title=Helself 网页版
             org.opencontainers.image.licenses=MIT
+
+  promote-latest:
+    if: inputs.promote_latest
+    needs: web-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: helself-web-promote-latest
+      cancel-in-progress: false
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: 将最新正式版的版本镜像标记为 latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          IMAGE: ${{ needs.web-image.outputs.image }}
+          IMAGE_REF: ${{ needs.web-image.outputs.image_ref }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" != "$RELEASE_TAG" ]]; then
+            echo "$RELEASE_TAG 已推送版本镜像；最新版为 $latest，跳过 latest 更新。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE_REF"

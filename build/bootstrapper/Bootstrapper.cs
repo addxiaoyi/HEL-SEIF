@@ -15,8 +15,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Markup;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
@@ -133,7 +131,25 @@ internal sealed class Installer
     bool selectedAll, selectedDesktop, selectedStartup;
     T Get<T>(string name) where T : class { return (T)window.FindName(name); }
     void Text(string name, string value) { Get<TextBlock>(name).Text = value; }
-    void Show(string name) { foreach (var id in new[] { "Setup", "Installing", "Done" }) Get<StackPanel>(id).Visibility = id == name ? Visibility.Visible : Visibility.Collapsed; }
+    void Show(string page)
+    {
+        foreach (var name in new[] { "Setup", "Installing", "Done" })
+        {
+            var visibility = name == page ? Visibility.Visible : Visibility.Collapsed;
+            Get<StackPanel>(name).Visibility = visibility;
+            Get<StackPanel>(name + "Actions").Visibility = visibility;
+        }
+        Get<ScrollViewer>("PageScroll").ScrollToTop();
+    }
+    void ShowSummary()
+    {
+        Text("Summary", string.Join("\n", new[] {
+            "安装位置：" + selectedPath,
+            "安装范围：" + (selectedAll ? "所有用户" : "仅当前用户"),
+            "桌面快捷方式：" + (selectedDesktop ? "创建" : "不创建"),
+            "开机自启：" + (selectedStartup ? "开启" : "关闭")
+        }));
+    }
     public Installer(Payload payload, bool preview)
     {
         this.payload = payload;
@@ -142,13 +158,13 @@ internal sealed class Installer
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo"))
         {
             var logo = new BitmapImage(); logo.BeginInit(); logo.CacheOption = BitmapCacheOption.OnLoad; logo.StreamSource = stream; logo.EndInit(); logo.Freeze();
-            Get<Image>("BrandLogo").Source = logo; Get<Image>("IslandLogo").Source = logo; window.Icon = logo;
+            Get<Image>("BrandLogo").Source = logo; window.Icon = logo;
         }
         window.Height = Math.Min(window.Height, SystemParameters.WorkArea.Height - 24);
         var oldUser = Engine.Existing(false); var oldAll = Engine.Existing(true);
         var existing = oldUser ?? oldAll;
         Get<TextBox>("Directory").Text = existing ?? (DriveInfo.GetDrives().Any(d => d.Name == @"D:\" && d.IsReady && d.DriveType == DriveType.Fixed) ? @"D:\Apps\Helself" : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Helself"));
-        Text("DirectoryHint", existing == null ? "优先使用 D 盘；资料与安装目录分别保存。" : "检测到已有安装，将沿用原位置与安装范围。");
+        Text("DirectoryHint", existing == null ? "个人资料保存在独立的数据目录。" : "检测到已有安装，将沿用原目录与安装范围。");
         if (existing != null)
         {
             Get<TextBox>("Directory").IsEnabled = false; Get<Button>("Browse").IsEnabled = false;
@@ -157,19 +173,25 @@ internal sealed class Installer
             using (var hive = RegistryKey.OpenBaseKey(oldUser == null ? RegistryHive.LocalMachine : RegistryHive.CurrentUser, RegistryView.Registry64))
             using (var key = hive.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) Get<CheckBox>("Startup").IsChecked = key != null && key.GetValue("Helself") != null;
         }
-        Text("Footer", "Windows 在线安装器 · " + payload.Version + (preview ? " · 交互预览，不修改系统" : ""));
+        Text("Version", "版本 " + payload.Version);
+        if (preview) Text("Footer", "界面预览 · 不修改系统");
         Get<Button>("Browse").Click += delegate {
             using (var dialog = new System.Windows.Forms.FolderBrowserDialog()) {
                 dialog.Description = "选择Helself安装文件夹"; dialog.SelectedPath = Get<TextBox>("Directory").Text;
                 if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK) Get<TextBox>("Directory").Text = dialog.SelectedPath;
             }
         };
-        Get<RadioButton>("AllUsers").Checked += delegate { Text("Permission", "为所有用户安装需要管理员授权，Windows 将显示系统授权窗口。"); };
-        Get<RadioButton>("CurrentUser").Checked += delegate { Text("Permission", "仅为当前用户安装；目录不可写时请换一个位置，或选择所有用户安装。"); };
-        if (Get<RadioButton>("AllUsers").IsChecked == true) Text("Permission", "沿用已有的所有用户安装范围，安装时需要 Windows 管理员授权。");
+        Get<RadioButton>("AllUsers").Checked += delegate { Text("Permission", "安装时 Windows 会请求管理员授权。"); };
+        Get<RadioButton>("CurrentUser").Checked += delegate { Text("Permission", "请选择当前账户有写入权限的目录。"); };
+        Text("Permission", Get<RadioButton>("AllUsers").IsChecked == true
+            ? "安装时 Windows 会请求管理员授权。" : "请选择当前账户有写入权限的目录。");
         Get<Button>("Start").Click += async delegate { await Start(); };
         Get<Button>("Retry").Click += async delegate { await Start(); };
-        Get<Button>("Cancel").Click += delegate { if (cancellation != null) { cancelled = true; cancellation.Cancel(); } };
+        Get<Button>("Cancel").Click += delegate {
+            if (busy) { cancelled = true; cancellation.Cancel(); }
+            else Show("Setup");
+        };
+        Get<Button>("Exit").Click += delegate { window.Close(); };
         Get<Button>("Finish").Click += delegate { window.Close(); };
         Get<Button>("Launch").Click += delegate {
             if (preview) { window.Close(); return; }
@@ -180,15 +202,6 @@ internal sealed class Installer
             if (installing) { e.Cancel = true; MessageBox.Show(window, "正在写入程序，请等待安装结束。", "Helself"); }
             else if (busy) { e.Cancel = true; cancelled = true; cancellation.Cancel(); }
         };
-    }
-    void Motion(bool active)
-    {
-        foreach (var name in new[] { "DocumentNode", "AccountNode", "ServerNode" })
-        {
-            var transform = (TranslateTransform)Get<Border>(name).RenderTransform;
-            var animation = new DoubleAnimation(0, name == "ServerNode" ? -38 : 28, TimeSpan.FromSeconds(1.8)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
-            transform.BeginAnimation(TranslateTransform.YProperty, active && SystemParameters.ClientAreaAnimation ? animation : null);
-        }
     }
     async Task Start()
     {
@@ -204,14 +217,19 @@ internal sealed class Installer
         }
         busy = true; cancelled = false; cancellation = new CancellationTokenSource(); cancellation.CancelAfter(TimeSpan.FromMinutes(20));
         var progress = Get<ProgressBar>("Progress"); progress.IsIndeterminate = false; progress.Value = 0;
-        Get<Button>("Retry").Visibility = Visibility.Collapsed; Get<Button>("Cancel").IsEnabled = true;
-        Text("Error", ""); Text("InstallHeading", "正在准备你的Helself"); Text("Percent", "0%");
-        Text("DownloadTask", "● 下载程序"); Text("VerifyTask", "○ 校验文件完整性"); Text("InstallTask", "○ 安装并创建入口");
-        Show("Installing"); Motion(true);
+        Get<Button>("Retry").Visibility = Visibility.Collapsed;
+        var cancel = Get<Button>("Cancel");
+        cancel.Content = "取消下载"; cancel.IsEnabled = true;
+        Text("Error", ""); Text("InstallHeading", "正在安装 Helself"); Text("Percent", "0%");
+        Text("Detail", "正在连接下载服务器…");
+        var activeStep = "DownloadTask";
+        Text("DownloadTask", "进行中"); Text("VerifyTask", "等待中"); Text("InstallTask", "等待中");
+        Show("Installing");
         string temporary = null;
         try {
             if (preview) {
-                for (var i = 0; i <= 100; i += 2) { cancellation.Token.ThrowIfCancellationRequested(); progress.Value = i; Text("Percent", i + "%"); Text("Detail", "交互预览：不下载、不安装、不修改系统"); await Task.Delay(100, cancellation.Token); }
+                Text("Detail", "模拟下载进度");
+                for (var i = 0; i <= 100; i += 2) { cancellation.Token.ThrowIfCancellationRequested(); progress.Value = i; Text("Percent", i + "%"); await Task.Delay(100, cancellation.Token); }
             } else {
                 temporary = Path.Combine(Path.GetTempPath(), "HelselfInstaller-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(temporary);
                 var target = Path.Combine(temporary, "setup.exe");
@@ -219,8 +237,9 @@ internal sealed class Installer
                 using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, true))
                 {
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("HelselfInstaller/" + payload.Version);
-                    await Engine.Download(client, payload, output, bytes => { var value = bytes * 100.0 / payload.Size; progress.Value = value; Text("Percent", Math.Floor(value) + "%"); Text("Detail", (bytes / 1048576.0).ToString("F1") + " / " + (payload.Size / 1048576.0).ToString("F1") + " MB"); }, cancellation.Token);
-                    Text("DownloadTask", "✓ 下载程序"); Text("VerifyTask", "● 校验文件完整性");
+                    await Engine.Download(client, payload, output, bytes => { var value = bytes * 100.0 / payload.Size; progress.Value = value; Text("Percent", Math.Floor(value) + "%"); Text("Detail", "已下载 " + (bytes / 1048576.0).ToString("F1") + " / " + (payload.Size / 1048576.0).ToString("F1") + " MiB"); }, cancellation.Token);
+                    activeStep = "VerifyTask";
+                    Text("DownloadTask", "已完成"); Text("VerifyTask", "进行中"); Text("Detail", "正在核对安装文件的完整性。");
                     Text("Percent", "校验中"); await output.FlushAsync(cancellation.Token);
                     await Task.Run(() => Engine.Verify(output, payload));
                 }
@@ -228,8 +247,9 @@ internal sealed class Installer
                 // 读取锁阻止载荷在校验后被替换或删除，直到安装子进程结束。
                 using (var locked = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read)) {
                     Engine.Verify(locked, payload);
-                    installing = true; Get<Button>("Cancel").IsEnabled = false; Motion(true);
-                    Text("VerifyTask", "✓ 校验文件完整性"); Text("InstallTask", "● 安装并创建入口"); Text("Percent", "安装中"); Text("Detail", "正在写入程序；这一阶段请等待完成。"); progress.IsIndeterminate = true;
+                    installing = true; cancel.IsEnabled = false;
+                    activeStep = "InstallTask";
+                    Text("VerifyTask", "已完成"); Text("InstallTask", "进行中"); Text("Percent", "安装中"); Text("Detail", "正在写入程序文件和设置。"); progress.IsIndeterminate = true;
                     var info = new ProcessStartInfo(target, Engine.Arguments(selectedPath, selectedAll, selectedDesktop, selectedStartup)) { UseShellExecute = true, WorkingDirectory = temporary };
                     if (selectedAll) info.Verb = "runas";
                     using (var process = Process.Start(info)) {
@@ -241,19 +261,29 @@ internal sealed class Installer
                 var app = Path.Combine(selectedPath, "Helself.exe");
                 if (!File.Exists(app) || !Engine.VersionMatches(FileVersionInfo.GetVersionInfo(app).ProductVersion, payload.Version)) throw new IOException("没有找到本版本的已安装程序，请使用离线安装包检查安装结果。");
             }
-            complete = true; Show("Done");
-            Text("Summary", "安装位置：" + selectedPath + "\n安装范围：" + (selectedAll ? "所有用户" : "仅当前用户") + "\n桌面快捷方式：" + (selectedDesktop ? "创建" : "不创建") + "\n开机自启：" + (selectedStartup ? "开启" : "关闭"));
+            ShowSummary();
+            complete = true;
+            Show("Done");
         } catch (OperationCanceledException) {
-            if (cancelled) Show("Setup"); else Failure("下载超时，请检查网络后重新下载。");
+            if (cancelled) Show("Setup"); else Failure(activeStep, "下载超时，请检查网络后重新下载。");
         } catch (Exception error) {
-            Failure(error is Win32Exception && ((Win32Exception)error).NativeErrorCode == 1223 ? "你取消了管理员授权。安装未完成，可以重新尝试。" : error.Message);
+            Failure(activeStep, error is Win32Exception && ((Win32Exception)error).NativeErrorCode == 1223 ? "你取消了管理员授权。安装未完成，可以重新尝试。" : error.Message);
         } finally {
-            installing = false; busy = false; Motion(false); progress.IsIndeterminate = false;
+            installing = false; busy = false; progress.IsIndeterminate = false;
             cancellation.Dispose(); cancellation = null;
             if (temporary != null) { try { Directory.Delete(temporary, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
         }
     }
-    void Failure(string message) { Text("InstallHeading", "安装暂未完成"); Text("Error", message); Get<Button>("Retry").Visibility = Visibility.Visible; Get<Button>("Cancel").IsEnabled = false; }
+    void Failure(string step, string message)
+    {
+        Text("InstallHeading", "安装未完成");
+        Text(step, "未完成");
+        Text("Error", message);
+        Get<Button>("Retry").Visibility = Visibility.Visible;
+        var cancel = Get<Button>("Cancel");
+        cancel.Content = "返回设置";
+        cancel.IsEnabled = true;
+    }
     public void ShowWindow() { window.Show(); }
 }
 

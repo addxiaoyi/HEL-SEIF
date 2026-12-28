@@ -9,7 +9,6 @@ import { isWeb } from "@/lib/web";
 import { LazyView } from "./lazy-view";
 import { ProfileForm } from "./onboarding";
 import { Button } from "./ui/button";
-import { PrimaryIdentityPanel } from "./primary-identity-panel";
 
 const AgentSettings = lazy(() =>
   import("./agent-settings").then((module) => ({ default: module.AgentSettings })),
@@ -255,19 +254,17 @@ function SettingsBody({ header }: { header?: ReactNode }) {
         {header}
         <div key={tab} className="settings-content-body px-6 pb-8">
           <LazyView>
-            {tab === "profile" &&
-              (desktop() ? (
-                <div className="space-y-6">
-                  <PrimaryIdentityPanel />
-                  <ProfileForm />
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  <ProfileForm />
-                  {isWeb() && <WebAccountSettings />}
-                  {isWeb() && <WebSecuritySettings />}
-                </div>
-              ))}
+            {tab === "profile" && (
+              <div className="space-y-6">
+                <ProfileForm />
+                {!desktop() && isWeb() && (
+                  <>
+                    <WebAccountSettings />
+                    <WebSecuritySettings />
+                  </>
+                )}
+              </div>
+            )}
             {tab === "appearance" && <Appearance />}
             {tab === "terminal" && <TerminalSettings />}
             {tab === "monitoring" && <Monitoring />}

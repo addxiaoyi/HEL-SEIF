@@ -10,7 +10,6 @@ import { Button } from "./ui/button";
 import { Field, Input } from "./ui/input";
 import { LogoMark } from "./logo";
 import { ImagePicker } from "./image-picker";
-import { PrimaryIdentityPanel } from "./primary-identity-panel";
 
 export function ProfileForm({ initial = false }: { initial?: boolean }) {
   const profile = useProfile((s) => s.profile);
@@ -27,29 +26,13 @@ export function ProfileForm({ initial = false }: { initial?: boolean }) {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   useEffect(() => {
-    // 登录同步回来的资料更新尚未编辑的字段，保留用户正在输入的草稿。
+    // 资料刷新时保留用户正在编辑的字段。
     if (!nameDirty.current)
       setName(
         initial ? initialWorkspaceName(profile?.name, t("我的工作区")) : (profile?.name ?? ""),
       );
     if (!avatarDirty.current) setAvatar(profile?.avatarDataUrl ?? "");
   }, [profile?.name, profile?.avatarDataUrl, initial]);
-  useEffect(() => {
-    const syncDraft = (event: Event) => {
-      const detail = (event as CustomEvent<{ syncName?: boolean; syncAvatar?: boolean }>).detail;
-      const latest = useProfile.getState().profile;
-      if (detail?.syncName) {
-        nameDirty.current = false;
-        setName(latest?.name ?? "");
-      }
-      if (detail?.syncAvatar) {
-        avatarDirty.current = false;
-        setAvatar(latest?.avatarDataUrl ?? "");
-      }
-    };
-    window.addEventListener("profile:identity-synced", syncDraft);
-    return () => window.removeEventListener("profile:identity-synced", syncDraft);
-  }, []);
   return (
     <form
       className="space-y-4"
@@ -196,10 +179,7 @@ export function Onboarding() {
           <Button onClick={() => void refresh()}>{t("重试")}</Button>
         </>
       ) : profile ? (
-        <>
-          <PrimaryIdentityPanel initial />
-          <ProfileForm initial />
-        </>
+        <ProfileForm initial />
       ) : (
         <p>{t("加载中…")}</p>
       )}

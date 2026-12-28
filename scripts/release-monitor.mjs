@@ -111,20 +111,20 @@ if (!/^\s+sha512:\s+\S+\s*$/m.test(updateMetadata)) {
 report("updates", "latest.yml identifies " + release.tag_name + " and its Windows installer");
 
 for (const [path, requiredText] of [
-  ["/", "v" + version],
-  ["/guide.html", "GitHub Releases"],
+  ["/", ["v" + version]],
+  ["/guide.html", ["使用指南 · v" + version + "</p>", 'href="./#download"']],
 ]) {
   const response = await request(website + path, {
     headers: { "user-agent": userAgent },
   });
   requireStatus(response, 200, "Product page " + path);
   const html = await response.text();
-  if (!html.includes(requiredText)) {
+  if (!requiredText.every((text) => html.includes(text))) {
     throw new Error("Product page " + path + " does not show the expected " + release.tag_name + " release state.");
   }
   const linkedNames = path === "/"
-    ? [onlineInstallerName, installerName, "Helself-" + version + "-portable-x64.zip"]
-    : [installerName, "Helself-" + version + "-portable-x64.zip"];
+    ? [onlineInstallerName, installerName, "Helself-" + version + "-portable-x64.zip", "SHA256SUMS.txt", "WINDOWS-SIGNATURES.json"]
+    : [];
   for (const name of linkedNames) {
     if (!html.includes(assets.get(name).browser_download_url)) {
       throw new Error("Product page " + path + " does not link to " + name + ".");
