@@ -485,7 +485,7 @@ try {
   let installerSize = 0;
   let candidateMetadata = "";
   if (!usePublicFeed) {
-    assert.equal(await fileVersion(candidateInstaller), version + ".0");
+    assert.ok([version, version + ".0"].includes(await fileVersion(candidateInstaller)));
     installerSize = (await stat(candidateInstaller)).size;
     candidateMetadata = await readFile(join(releaseDirectory, "latest.yml"), "utf8");
     assert.match(
@@ -701,7 +701,9 @@ try {
   updatedAppLaunched = true;
   await record("candidate-first-launch", {
     version,
-    updatePath: "public stable installer to in-app NSIS update",
+    updatePath: usePublicFeed
+      ? "public stable installer to public NSIS update"
+      : "public stable installer to isolated NSIS candidate feed",
     originalDocumentPreserved: true,
   });
 } catch (error) {

@@ -186,9 +186,9 @@
 
 ## 安装与首次使用
 
-1.17.15 是当前正式版本，Windows 安装包、在线引导器和便携版见 [GitHub Release](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.15)。
+当前正式公开版与下载附件见 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 顶部最新正式版本。请只使用该 Release 中同版安装器、在线引导器及便携包，查验随附签名状态与校验清单。
 
-1. 获取 Windows x64 安装包 `Helself-1.17.15-setup.exe`，或免安装便携版 `Helself-1.17.15-portable-x64.zip`；没有对应附件时不要使用自行拼接的下载地址。
+1. 从最新稳定 Release 下载 Windows x64 安装器，或下载同一版本的免安装便携版；没有对应附件时不要使用自行拼接的下载地址。
 2. 运行安装程序前，核对同一 Release 中的 `SHA256SUMS.txt` 和 `WINDOWS-SIGNATURES.json`，然后选择安装位置。
 3. 首次启动可选择「使用 Linux.do 登录」绑定主身份，也可直接使用默认工作区名称。创建 10 至 256 位本地主密码并再次确认，头像可稍后设置；Linux.do 登录不代替主密码，也不能找回主密码。
 4. 已有密钥库的用户确认工作区名称及原主密码即可继续，升级不会自动删除资产或演示记录。
