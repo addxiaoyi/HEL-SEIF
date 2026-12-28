@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
     paths: ["site/**", "scripts/build-site*", ".github/workflows/pages.yml"]
+  schedule:
+    # 同步手动撤下或删除的正式版，安排在定时发布检查之前。
+    - cron: "45 5,11,17,23 * * *"
   workflow_run:
     workflows: ["Windows 正式版"]
     types: [completed]
@@ -15,7 +18,7 @@ concurrency:
 jobs:
   deploy:
     # 发布后的任务失败、取消或超时时，仍以实际公开的正式版为准。
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read
