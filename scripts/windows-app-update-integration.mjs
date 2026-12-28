@@ -616,6 +616,7 @@ try {
   const feedUrl = usePublicFeed ? null : await serveCandidate(candidateMetadata, installerSize);
   app = await electron.launch({
     executablePath: appExecutable,
+    args: ["--user-data-dir=" + userProfile],
     locale: "zh-CN",
     timeout: 45000,
     env: { ...runtimeEnvironment, HELSELF_WINDOWS_UPDATE_TEST_FEED: feedUrl || "" },
@@ -719,6 +720,7 @@ try {
   assert.ok((await stopUpdatedProcesses()) > 0);
   const updatedApp = await electron.launch({
     executablePath: appExecutable,
+    args: ["--user-data-dir=" + userProfile],
     locale: "zh-CN",
     timeout: 45000,
     env: runtimeEnvironment,
