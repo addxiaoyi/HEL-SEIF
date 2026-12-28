@@ -26,7 +26,9 @@ if (
   process.env.GITHUB_ACTIONS !== "true" ||
   process.env.RUNNER_ENVIRONMENT !== "github-hosted"
 )
-  throw new Error("The updater handoff scenario requires a disposable GitHub-hosted Windows x64 runner.");
+  throw new Error(
+    "The updater handoff scenario requires a disposable GitHub-hosted Windows x64 runner.",
+  );
 
 const runnerTemp = resolve(process.env.RUNNER_TEMP || tmpdir());
 const qaRoot = process.env.HELSELF_UPDATE_QA_ROOT;
@@ -35,7 +37,14 @@ const isolatedAppData = process.env.HELSELF_UPDATE_PROFILE;
 const appDataRoot = process.env.HELSELF_UPDATE_APPDATA;
 const localAppDataRoot = process.env.HELSELF_UPDATE_LOCALAPPDATA;
 const isolatedTemp = process.env.HELSELF_UPDATE_TEMP;
-if (!qaRoot || !downloadsRoot || !isolatedAppData || !appDataRoot || !localAppDataRoot || !isolatedTemp)
+if (
+  !qaRoot ||
+  !downloadsRoot ||
+  !isolatedAppData ||
+  !appDataRoot ||
+  !localAppDataRoot ||
+  !isolatedTemp
+)
   throw new Error("The isolated runner directory and Windows profile roots are required.");
 for (const path of [downloadsRoot, isolatedAppData, appDataRoot, localAppDataRoot, isolatedTemp]) {
   const child = resolve(path).toLowerCase();
@@ -126,15 +135,34 @@ async function fileVersion(path) {
 
 async function windowsState() {
   const ps = [
-    "$keys=Get-ChildItem 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall' -ErrorAction SilentlyContinue",
-    "$entries=@($keys|Get-ItemProperty -ErrorAction SilentlyContinue|Where-Object {$_.DisplayName -in @('Helself','Nanpad')})",
+    "$uninstaller='" + uninstaller.replaceAll("'", "''") + "'",
+    "$hives=@('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall')",
+    // electron-builder stores InstallLocation separately from the Windows uninstall entry.
+    String.raw`
+      $entries = @(foreach ($hive in $hives) {
+        if (-not (Test-Path -LiteralPath $hive)) { continue }
+        foreach ($key in Get-ChildItem -LiteralPath $hive -ErrorAction Stop) {
+          $entry = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction Stop
+          $command = [string]$entry.UninstallString
+          $ownsInstall = $command -match '^"([^"]+)"(?:\s|$)' -and $Matches[1] -ieq $uninstaller
+          if ($ownsInstall -or $entry.DisplayName -in @('Helself', 'Nanpad')) {
+            [pscustomobject]@{
+              displayName = $entry.DisplayName
+              version = $entry.DisplayVersion
+              scope = ($hive -split ':', 2)[0]
+              isolatedDestination = $ownsInstall
+            }
+          }
+        }
+      })
+    `.trim(),
     "$shortcutRoots=@([Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('DesktopDirectory'),[Environment]::GetFolderPath('CommonPrograms'),[Environment]::GetFolderPath('CommonDesktopDirectory'))|Select-Object -Unique",
     "$shortcutRoots+=@((Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs'),(Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs'),(Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Desktop'));$shortcutRoots=$shortcutRoots|Select-Object -Unique",
     "$links=@(foreach($shortcutRoot in $shortcutRoots){if($shortcutRoot-and(Test-Path -LiteralPath $shortcutRoot)){Get-ChildItem -LiteralPath $shortcutRoot -Filter '*Helself*.lnk' -File -Recurse -ErrorAction SilentlyContinue;Get-ChildItem -LiteralPath $shortcutRoot -Filter '*Nanpad*.lnk' -File -Recurse -ErrorAction SilentlyContinue}})",
     "$run=Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -ErrorAction SilentlyContinue",
-    "$protocol=Test-Path -LiteralPath 'HKCU:\\Software\\Classes\\nanpad'",
-    "$notify=Test-Path -LiteralPath 'HKCU:\\Software\\Classes\\CLSID\\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}'",
-    "[pscustomobject]@{install=@($entries|Select-Object DisplayName,InstallLocation);shortcuts=@($links|Select-Object -ExpandProperty FullName);startup=($null -ne $run -and $run.PSObject.Properties.Name -contains 'Helself');protocol=$protocol;notification=$notify}|ConvertTo-Json -Compress -Depth 5",
+    "$protocol=Get-ItemProperty 'HKCU:\\Software\\Classes\\nanpad\\shell\\open\\command' -ErrorAction SilentlyContinue",
+    "$notify=Get-ItemProperty 'HKCU:\\Software\\Classes\\CLSID\\{3CB4C0F5-23A6-4BB7-8DB7-49E01A98A844}\\LocalServer32' -ErrorAction SilentlyContinue",
+    "[pscustomobject]@{install=$entries;shortcuts=@($links|Select-Object -ExpandProperty FullName);startup=($null -ne $run -and $run.PSObject.Properties.Name -contains 'Helself');protocol=$protocol.'(default)';notification=$notify.'(default)'}|ConvertTo-Json -Compress -Depth 5",
   ].join("; ");
   return JSON.parse((await powershell(ps, runtimeEnvironment)).stdout.trim());
 }
@@ -303,7 +331,7 @@ async function cleanup() {
   )
     await new Promise((resume) => setTimeout(resume, 500));
   if (
-      await readdir(installDirectory).then(
+    await readdir(installDirectory).then(
       (items) => items.includes("Helself.exe"),
       () => false,
     )
@@ -359,7 +387,11 @@ async function cleanup() {
     if (!child.startsWith(parent))
       failure ||= new Error("An isolated Windows profile escaped the QA directory.");
   }
-  if (!resolve(userProfile).toLowerCase().startsWith(resolve(qaRoot).toLowerCase() + "\\"))
+  if (
+    !resolve(userProfile)
+      .toLowerCase()
+      .startsWith(resolve(qaRoot).toLowerCase() + "\\")
+  )
     failure ||= new Error("The application profile escaped the isolated QA directory.");
   if (appInfo && resolve(appInfo.userData).toLowerCase() !== profileRoot.toLowerCase())
     failure ||= new Error("The application did not use the isolated test profile.");
@@ -379,30 +411,48 @@ async function cleanup() {
   if (unexpectedLinks.length)
     failure ||= new Error("Uninstall left a shortcut in the isolated runner profile.");
   const remainingUpdateFiles = await existingFiles(updateCache).catch((error) => {
-    failure ||= new Error("The post-uninstall updater cache could not be inspected.", { cause: error });
+    failure ||= new Error("The post-uninstall updater cache could not be inspected.", {
+      cause: error,
+    });
     return [];
   });
   const remainingPackageFiles = await existingFiles(updatePackageDirectory).catch((error) => {
-    failure ||= new Error("The uninstalled application package cache could not be inspected.", { cause: error });
+    failure ||= new Error("The uninstalled application package cache could not be inspected.", {
+      cause: error,
+    });
     return [];
   });
   const remainingCacheFiles = remainingUpdateFiles.filter((entry) => entry !== "pending");
   await record("post-uninstall-residue", {
     installedExecutable: executableRemains ? "present" : "absent",
-    installRegistration: entries.install.length === 0 ? "absent" : "present",
-    shortcuts: entries.shortcuts.length === 0 ? "absent" : "present",
+    installRegistration: entries.install.length ? "present" : "absent",
+    shortcuts: entries.shortcuts.length ? "present" : "absent",
     startup: entries.startup ? "present" : "absent",
     protocol: entries.protocol ? "present" : "absent",
     notification: entries.notification ? "present" : "absent",
-    updaterCacheBeforeQaCleanup: remainingCacheFiles.length || remainingPackageFiles.length ? "present" : "absent",
+    updaterCacheBeforeQaCleanup:
+      remainingCacheFiles.length || remainingPackageFiles.length ? "present" : "absent",
     updaterCacheEntries: remainingCacheFiles.length + remainingPackageFiles.length,
     testProfile: savedDocument ? "verified" : "not created",
   });
-  for (const directory of [...isolatedDirectories, updateCache, installerEnvironment.TEMP, appDataRoot]) {
+  for (const directory of [
+    ...isolatedDirectories,
+    updateCache,
+    installerEnvironment.TEMP,
+    appDataRoot,
+  ]) {
     await rm(directory, { recursive: true, force: true }).catch((error) => {
-      failure ||= new Error("An isolated application or installer temporary directory could not be removed.", { cause: error });
+      failure ||= new Error(
+        "An isolated application or installer temporary directory could not be removed.",
+        { cause: error },
+      );
     });
-    if (await readdir(directory).then(() => true, () => false))
+    if (
+      await readdir(directory).then(
+        () => true,
+        () => false,
+      )
+    )
       failure ||= new Error("An isolated application or installer temporary directory remains.");
   }
   await rm(runRoot, { recursive: true, force: true });
@@ -413,13 +463,23 @@ async function cleanup() {
     )
   )
     failure ||= new Error("The isolated application directory remains.");
-  if (await readdir(userProfile).then(() => true, () => false))
+  if (
+    await readdir(userProfile).then(
+      () => true,
+      () => false,
+    )
+  )
     failure ||= new Error("The isolated application profile remains after cleanup.");
   const downloadsPath = resolve(downloadsRoot);
   await rm(downloadsPath, { recursive: true, force: true }).catch((error) => {
     failure ||= new Error("Public installer downloads could not be removed.", { cause: error });
   });
-  if (await readdir(downloadsPath).then(() => true, () => false))
+  if (
+    await readdir(downloadsPath).then(
+      () => true,
+      () => false,
+    )
+  )
     failure ||= new Error("Public installer downloads remain after cleanup.");
   if (
     await readdir(qaRoot).then(
@@ -532,13 +592,15 @@ try {
   ]);
   assert.ok([baseVersion, baseVersion + ".0"].includes(await fileVersion(appExecutable)));
   const installedState = await windowsState();
-  const installedEntry = installedState.install.find((entry) =>
-    String(entry.InstallLocation || "").replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase() ===
-    installDirectory.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase(),
+  await record("public-base-installation-registry", { entries: installedState.install });
+  assert.deepEqual(installedState.install, [
+    { displayName: "Helself", version: baseVersion, scope: "HKCU", isolatedDestination: true },
+  ]);
+  assert.equal(
+    installedState.startup,
+    true,
+    "The base installer must register the requested startup setting.",
   );
-  assert.ok(installedEntry, "The public base installer must create an isolated uninstall entry.");
-  assert.equal(installedEntry.DisplayName, "Helself");
-  assert.equal(installedState.startup, true, "The base installer must register the requested startup setting.");
   await record("public-base-install", {
     version: baseVersion,
     source: "public stable Release",
@@ -639,8 +701,16 @@ try {
     }
   }
   assert.ok(visibleProcess, "NSIS must install and start the updated application.");
-  assert.equal((await windowsState()).startup, true, "The updater must preserve the startup setting.");
-  await record("updated-installer-launch", { version, firstWindowVisible: true, startupPreserved: true });
+  assert.equal(
+    (await windowsState()).startup,
+    true,
+    "The updater must preserve the startup setting.",
+  );
+  await record("updated-installer-launch", {
+    version,
+    firstWindowVisible: true,
+    startupPreserved: true,
+  });
   assert.ok((await stopUpdatedProcesses()) > 0);
   const updatedApp = await electron.launch({
     executablePath: appExecutable,
@@ -679,7 +749,7 @@ try {
   });
 } catch (error) {
   failure = error;
-  await record("failure", { stage: "Windows app updater integration", message: error.message });
+  await record("failure", { message: error.message });
 } finally {
   await cleanup();
 }
