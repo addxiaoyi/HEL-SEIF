@@ -24,15 +24,23 @@
 
 Helself 面向需要同时管理主机、域名、证书、邮箱、AI 订阅、网站账号、密钥和运维文档的人。它把资料及其关系集中在桌面工作区，也提供可自托管的网页版。
 
-## 获取 Helself
+## 下载、安装与升级
 
-Windows x64 用户可在[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download)选择在线安装器、离线安装包或便携版。下载区不可用时，可从 [GitHub 最新正式版](https://github.com/addxiaoyi/HEL-SEIF/releases/latest) 获取完整附件。
+在[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download)选择适合你的 Windows x64 版本，也可以从 [GitHub 最新正式版](https://github.com/addxiaoyi/HEL-SEIF/releases/latest)直接下载。
 
-Windows 安装版不需要另外安装运行环境。首次启动时创建本地主密码，再添加工作区资产。已有密钥库的用户可按原主密码继续使用。
+| 下载选项 | 适用场景 |
+| --- | --- |
+| 在线安装器 | 安装时可以访问 GitHub，由安装器下载完整程序 |
+| 离线安装包 | 提前下载完整程序，到目标电脑直接安装 |
+| 便携版 | 解压即用，资料保存在程序旁的 `data` 文件夹 |
 
-支持应用内更新的安装版可在「设置 → 关于 → 软件更新」检查更新。从 Windows 1.17.3 迁移时，请按[历史版本迁移指南](docs/WINDOWS-HISTORICAL-UPGRADE.md)保留资料并卸载旧版，再安装到原目录。[macOS 构建说明](docs/MAC-BUILD.md)列出了限期构建归档与本机构建步骤。[Linux 打包记录](docs/releases/v1.17.16.md)见 v1.17.16 发布说明。
+安装前请用同版本的 `SHA256SUMS.txt` 核对下载文件，并查看 `WINDOWS-SIGNATURES.json`（如有）或发布说明中的签名状态。如果 Windows 提示未知发布者，请先确认下载来源和签名状态，再决定是否运行。
 
-自 v1.17.17 起，个人资料保存在本机。曾使用旧版社区账号的用户，可查阅[个人资料与旧版数据](docs/MAIN-IDENTITY.md)了解升级和恢复旧备份时的处理方式。
+**首次使用。** Windows 安装版自带运行环境。打开后创建本地主密码，添加一项资产并设置续费或检查日期。[使用教程](docs/USER-GUIDE.md)
+
+**从旧版升级。** 支持应用内更新的安装版可在「设置 → 关于 → 软件更新」检查更新。已有密钥库可用原主密码解锁。[Windows 1.17.3 迁移指南](docs/WINDOWS-HISTORICAL-UPGRADE.md) · [个人资料与旧版数据](docs/MAIN-IDENTITY.md)
+
+**其他平台与扩展。** macOS 提供限期构建归档，Linux 打包记录见 v1.17.16 发布说明，Chrome / Edge 扩展需要与桌面版配对。[macOS 构建说明](docs/MAC-BUILD.md) · [Linux 打包记录](docs/releases/v1.17.16.md) · [浏览器扩展](docs/BROWSER-EXTENSION.md)
 
 ## 能用 Helself 做什么
 
@@ -43,19 +51,10 @@ Windows 安装版不需要另外安装运行环境。首次启动时创建本地
 - 管理续费与提醒，按资产类型浏览卡片或表格，并导出日历事项。
 - 编写或导入 Markdown 文档，搜索、阅读、关联资产并提取可审核的账号信息。
 - 通过 IMAP 阅读邮件、用 SMTP 发送邮件，按文件夹收纳邮箱并加密保存本机草稿。
-- 连接 AI 模型进行带来源的本地知识检索与问答。修改建议须经本人检查并确认后保存。
+- 连接 AI 模型，使用本地知识库查找资料并查看回答来源。修改建议须经本人确认后保存。[连接模型](docs/USER-GUIDE.md#连接模型) · [查看 AI 订阅额度](docs/USER-GUIDE.md#查看-ai-订阅额度)
 - 通过浏览器助手迁移密码、选择填写账号，以及保存网页文档快照。
 
 更多界面截图在[界面一览](#界面一览)，功能细节见[产品介绍](docs/PRODUCT.md)。
-
-## 快速开始
-
-1. 从[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download)选择 Windows x64 版本。在线安装器需要访问 GitHub 下载完整程序。目标设备安装时无法访问 GitHub，可提前下载离线安装包。无需安装时选择便携版。
-2. 安装前请对照同一版本的 `SHA256SUMS.txt` 核对文件，并查看该版 `WINDOWS-SIGNATURES.json`（如有）或发布说明中的签名状态。如果 Windows 提示未知发布者，先确认来源和签名状态，再决定是否运行。
-3. 首次运行后创建本地主密码。建议先添加一个资产并设置续费或检查日期。
-4. 在「设置 → 模型与知识库」配置模型，或在 AI 订阅中连接服务商账号。两种连接凭据分别保存。
-
-便携版解压后即可使用，资料写入程序旁的 `data` 文件夹。完整页面操作见[使用教程](docs/USER-GUIDE.md)。
 
 ## 桌面版与网页版
 
