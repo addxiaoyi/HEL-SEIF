@@ -68,8 +68,11 @@ export function AssetBrief({
       if (neighbor) related.push(neighbor);
     }
     related.sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
-    return { current: byKey.get(key), related };
-  }, [state, documents, key]);
+    return {
+      current: byKey.get(key),
+      related: related.filter((row) => row.kind !== "document" || asset.kind === "server"),
+    };
+  }, [state, documents, key, asset.kind]);
 
   if (!current) return null;
   const expires = calendarDay(current.expires);
