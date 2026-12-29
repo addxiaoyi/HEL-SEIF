@@ -434,7 +434,7 @@ test("批量字段合并读取队列中的最新账号，不覆盖新密码、�
       merge: true,
       secret: {
         username: "official",
-        url: "https://linux.do/u/official",
+        url: "https://community.example.com/u/official",
         updatedAt: "2026-10-08T00:00:00Z",
       },
     },
@@ -443,7 +443,7 @@ test("批量字段合并读取队列中的最新账号，不覆盖新密码、�
   const expected = {
     ...latest,
     username: "official",
-    url: "https://linux.do/u/official",
+    url: "https://community.example.com/u/official",
     updatedAt: "2026-10-08T00:00:00Z",
   };
   assert.deepEqual(await vault.get("account:shared"), expected);
