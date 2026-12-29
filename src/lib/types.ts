@@ -255,6 +255,7 @@ export interface Certificate extends ProbeMeta, Taggable {
 export interface ActivityItem {
   renewal?: { id: string; amount: number; currency: BillingCurrency };
   incident?: "warning" | "offline" | "recovered";
+  asset?: { kind: AssetKind; id: string };
   id: string;
   at: string;
   text: string;

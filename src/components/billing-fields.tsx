@@ -71,7 +71,9 @@ export function BillingFields({
               <input
                 type="checkbox"
                 checked={enabled}
-                onChange={(event) => set("expiryReminderDays", event.target.checked ? "3" : "off")}
+                onChange={(event) =>
+                  set("expiryReminderDays", event.target.checked ? "global" : "off")
+                }
               />
               {t("开启到期提醒")}
             </label>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Network,
   Pencil,
+  Search,
 } from "lucide-react";
 import {
   flexRender,
@@ -33,7 +34,7 @@ import { daysUntil, formatDate, formatUsd } from "@/lib/utils";
 import { openFromEvent } from "@/lib/open-asset";
 import { AssetOrganizer } from "./asset-organizer";
 import { Button } from "./ui/button";
-import { Select } from "./ui/input";
+import { Input, Select } from "./ui/input";
 import { StatusBadge } from "./ui/status-badge";
 import { DnsManager } from "./integrations/dns-manager";
 import "./asset-organization.css";
@@ -48,9 +49,22 @@ export function AssetWorkspace() {
   const kind = VIEW_ASSET_KIND[s.view];
   const documents = useDocuments((state) => state.list);
   const [all, setAll] = useState(false);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentsError, setDocumentsError] = useState("");
+  const loadDocuments = useCallback(async (force = false) => {
+    setDocumentsLoading(true);
+    setDocumentsError("");
+    try {
+      await useDocuments.getState().load(force);
+    } catch (error) {
+      setDocumentsError(error instanceof Error ? error.message : t("无法读取文档列表。"));
+    } finally {
+      setDocumentsLoading(false);
+    }
+  }, []);
   useEffect(() => {
-    if (layout === "graph") void useDocuments.getState().load();
-  }, [layout]);
+    if (layout === "graph") void loadDocuments();
+  }, [layout, loadDocuments]);
   // 行数据只算一次；关系图用的资源、关联和图节点只在图视图里才计算，表格视图不为它们付出代价。
   const base = useMemo(() => assetRows(s), [s]);
   const rows = useMemo(
@@ -68,12 +82,16 @@ export function AssetWorkspace() {
   );
   const graphRows = useMemo(() => {
     if (!graph) return [];
-    if (s.view !== "relations" && !all) return relatedResources(resources, relations, rows);
-    const visible = relationFocus
-      ? relatedResources(resources, relations, [relationFocus])
-      : resources;
+    const visible =
+      s.view !== "relations" && !all
+        ? relatedResources(resources, relations, rows)
+        : relationFocus
+          ? relatedResources(resources, relations, [relationFocus])
+          : resources;
     const query = s.query.trim().toLocaleLowerCase();
-    return query ? visible.filter((row) => row.search.includes(query)) : visible;
+    if (!query) return visible;
+    const matches = visible.filter((row) => row.search.includes(query));
+    return relatedResources(visible, relations, matches);
   }, [graph, s.view, s.query, all, resources, relations, rows, relationFocus]);
   const showAllRelations = () => useAppStore.setState({ relationFocus: null });
   return (
@@ -94,7 +112,35 @@ export function AssetWorkspace() {
             {t(all ? "当前资产与关联资源" : "全部资源")}
           </Button>
         )}
+        {layout === "graph" && s.view === "relations" && (
+          <label className="asset-list-search">
+            <Search className="asset-list-search-icon" aria-hidden="true" />
+            <Input
+              aria-label={t("筛选关系图")}
+              value={s.query}
+              onChange={(event) => s.setQuery(event.target.value)}
+              placeholder={t("筛选关系图")}
+              className="h-9 pl-9 text-meta"
+            />
+          </label>
+        )}
       </div>
+      {documentsLoading && (
+        <p className="text-sm text-muted" role="status">
+          {t("正在读取文档列表…")}
+        </p>
+      )}
+      {documentsError && (
+        <div className="flex flex-wrap items-center gap-2 py-2" role="alert">
+          <p className="text-sm text-crit">{documentsError}</p>
+          <Button size="sm" variant="ghost" onClick={() => void loadDocuments(true)}>
+            {t("重试")}
+          </Button>
+        </div>
+      )}
+      {layout === "graph" && s.query.trim() && graphRows.length === 0 && (
+        <p className="workspace-empty">{t("没有匹配的资源")}</p>
+      )}
       {layout === "graph" ? (
         <Suspense
           fallback={

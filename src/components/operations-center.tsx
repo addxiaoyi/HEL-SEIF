@@ -1,4 +1,4 @@
-import { Activity, ChevronDown, ShieldCheck, Server, Globe } from "lucide-react";
+import { Activity, ArrowUpRight, ChevronDown, ShieldCheck, Server, Globe } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "@/lib/store";
@@ -131,12 +131,35 @@ export function OperationsCenter() {
       )}
       <div className="insight-list">
         {filter === "history"
-          ? history.slice(0, limit).map((item) => (
-              <div className="ops-event" key={item.id}>
-                <span>{item.text}</span>
-                <time dateTime={item.at}>{new Date(item.at).toLocaleString(intlLocale())}</time>
-              </div>
-            ))
+          ? history.slice(0, limit).map((item) => {
+              const ref = item.asset;
+              const related =
+                ref && rows.find(({ kind, asset }) => kind === ref.kind && asset.id === ref.id);
+              const details = (
+                <>
+                  <span className="min-w-0 flex-1">{item.text}</span>
+                  <time dateTime={item.at}>{new Date(item.at).toLocaleString(intlLocale())}</time>
+                </>
+              );
+              if (!related)
+                return (
+                  <div className="ops-event" key={item.id}>
+                    {details}
+                  </div>
+                );
+              return (
+                <button
+                  type="button"
+                  className="ops-event"
+                  key={item.id}
+                  onClick={(event) => openFromEvent(event, related.kind, related.asset.id)}
+                  title={t("打开关联资产：{0}", related.name)}
+                >
+                  {details}
+                  <ArrowUpRight aria-hidden="true" className="size-4 shrink-0" />
+                </button>
+              );
+            })
           : filtered.slice(0, limit).map(({ asset, name, kind, status, date, Icon }) => (
               <button key={kind + asset.id} onClick={(e) => openFromEvent(e, kind, asset.id)}>
                 <Icon className="size-4 shrink-0 text-muted" />

@@ -42,7 +42,12 @@ export function RemindersSection({ sectionId }: { sectionId?: string } = {}) {
     [servers],
   );
   const hydrated = useAppStore((s) => s.hydrated);
+  const reminderFocusId = useAppStore((s) => s.reminderFocusId);
   const [editing, setEditing] = useState<Reminder | null>(null);
+  const focusedReminder = reminderFocusId
+    ? reminders.find((item) => item.id === reminderFocusId && !item.done)
+    : undefined;
+  const draft = editing ?? focusedReminder;
   const [showDone, setShowDone] = useState(false);
   const today = useLocalDay();
   const [query, setQuery] = useState("");
@@ -61,6 +66,14 @@ export function RemindersSection({ sectionId }: { sectionId?: string } = {}) {
   const hasItems = active.length + expiring.length > 0;
   if (!hydrated) return null;
   const state = useAppStore.getState();
+
+  function closeEditor() {
+    setEditing(null);
+    if (!reminderFocusId) return;
+    state.clearReminderFocus();
+    const section = sectionId ? document.getElementById(sectionId) : null;
+    section?.scrollIntoView({ block: "start" });
+  }
   return (
     <PageSection
       id={sectionId}
@@ -263,18 +276,37 @@ export function RemindersSection({ sectionId }: { sectionId?: string } = {}) {
           )}
         </div>
       )}
-      {editing && <ReminderEditor reminder={editing} onClose={() => setEditing(null)} />}
+      {draft && (
+        <ReminderEditor
+          key={draft.id}
+          reminder={draft}
+          returnFocusId={reminderFocusId ? sectionId : undefined}
+          onClose={closeEditor}
+        />
+      )}
     </PageSection>
   );
 }
 
-export function ReminderEditor({ reminder, onClose }: { reminder: Reminder; onClose: () => void }) {
+export function ReminderEditor({
+  reminder,
+  returnFocusId,
+  onClose,
+}: {
+  reminder: Reminder;
+  returnFocusId?: string;
+  onClose: () => void;
+}) {
   const exists = useAppStore((s) => s.reminders.some((r) => r.id === reminder.id));
   const [form, setForm] = useState(reminder);
   const set = <K extends keyof Reminder>(key: K, value: Reminder[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
   return (
-    <EditorDialog title={exists ? t("编辑提醒") : t("新建提醒")} onClose={onClose}>
+    <EditorDialog
+      title={exists ? t("编辑提醒") : t("新建提醒")}
+      returnFocusId={returnFocusId}
+      onClose={onClose}
+    >
       <form
         className="reminder-form"
         onSubmit={(event) => {

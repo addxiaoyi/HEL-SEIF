@@ -883,7 +883,7 @@ function defaults(kind: AssetKind, existing: unknown): Record<string, string> {
         label: "",
         host: "",
         port: "22",
-        expiryReminderDays: "3",
+        expiryReminderDays: "global",
         username: "root",
         os: "",
         region: "",

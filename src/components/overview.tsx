@@ -133,7 +133,8 @@ export function Overview() {
     domains.length +
     costs.services.length +
     costs.aiAssets.length +
-    costs.certs.length + otherCount;
+    costs.certs.length +
+    otherCount;
   const statStrip = (
     <section className="stat-strip" aria-label={t("资产摘要")}>
       {stats.map(({ label, value, detail, icon: Icon, view }) => (
@@ -148,58 +149,59 @@ export function Overview() {
       ))}
     </section>
   );
-  const attentionSection = attention.length > 0 ? (
-    <PageSection
-      title={t("待处理事项")}
-      description={t("点击分类查看异常资产")}
-      aria-label={t("待处理事项")}
-      action={
-        <button
-          type="button"
-          className="section-link"
-          onClick={() =>
-            useAppStore
-              .getState()
-              .askAgent(
-                t(
-                  "逐项分析需要留意的 {0} 项资产：原因、会影响哪些关联资产、下一步怎么处理。请引用依据。",
-                  counts.total,
-                ),
-              )
-          }
-        >
-          <Sparkles aria-hidden="true" />
-          {t("让 AI 逐项分析")}
-        </button>
-      }
-    >
-      <div className="row-grid">
-        {attention.map(([view, label, count]) => (
-          <RowButton
-            key={view}
-            className="attention-row"
-            title={
-              <>
-                <span className="attention-chip-dot" aria-hidden="true" />
-                {t(label)} · {t("{0} 项需要留意", count)}
-              </>
+  const attentionSection =
+    attention.length > 0 ? (
+      <PageSection
+        title={t("待处理事项")}
+        description={t("点击分类查看异常资产")}
+        aria-label={t("待处理事项")}
+        action={
+          <button
+            type="button"
+            className="section-link"
+            onClick={() =>
+              useAppStore
+                .getState()
+                .askAgent(
+                  t(
+                    "逐项分析需要留意的 {0} 项资产：原因、会影响哪些关联资产、下一步怎么处理。请引用依据。",
+                    counts.total,
+                  ),
+                )
             }
-            onClick={() => {
-              if (view === "phones") useAppStore.getState().openPhones({ attention: true });
-              else {
-                setView(view);
-                useAppStore.getState().setFilter("attention");
+          >
+            <Sparkles aria-hidden="true" />
+            {t("让 AI 逐项分析")}
+          </button>
+        }
+      >
+        <div className="row-grid">
+          {attention.map(([view, label, count]) => (
+            <RowButton
+              key={view}
+              className="attention-row"
+              title={
+                <>
+                  <span className="attention-chip-dot" aria-hidden="true" />
+                  {t(label)} · {t("{0} 项需要留意", count)}
+                </>
               }
-            }}
-          />
-        ))}
-      </div>
-    </PageSection>
-  ) : (
-    <PageSection title={t("待处理事项")} aria-label={t("待处理事项")}>
-      <p className="overview-quiet-state">{t("暂无待处理事项")}</p>
-    </PageSection>
-  );
+              onClick={() => {
+                if (view === "phones") useAppStore.getState().openPhones({ attention: true });
+                else {
+                  setView(view);
+                  useAppStore.getState().setFilter("attention");
+                }
+              }}
+            />
+          ))}
+        </div>
+      </PageSection>
+    ) : (
+      <PageSection title={t("待处理事项")} aria-label={t("待处理事项")}>
+        <p className="overview-quiet-state">{t("暂无待处理事项")}</p>
+      </PageSection>
+    );
   const serverSection = servers.length > 0 && (
     <PageSection
       title={t("服务器")}
@@ -266,22 +268,17 @@ export function Overview() {
             {t("添加资产")}
           </Button>
         </header>
+        {priorities}
         <LazyView>
           <HostPulse />
         </LazyView>
         {statStrip}
-        <div className="overview-data-grid">
-          <OperationsCenter />
-          <ForecastPanel snapshot={costs} compact />
-        </div>
         <div className="web-dashboard-grid">
           <div className="web-dashboard-col">
-            {attentionSection}
             {serverSection}
             <QuickStart />
           </div>
           <div className="web-dashboard-col">
-            <UpcomingRenewals />
             <ActivityJournal />
           </div>
         </div>

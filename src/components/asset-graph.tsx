@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEventHandler } from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
   BaseEdge,
   Handle,
+  MiniMap,
   Position,
   useNodesState,
   useNodesInitialized,
@@ -15,12 +16,15 @@ import {
 } from "@xyflow/react";
 import {
   Globe,
+  Expand,
+  Map,
   Shield,
   Server,
   Mail,
   KeyRound,
   Sparkles,
   Maximize,
+  Shrink,
   Minus,
   Plus,
   RotateCcw,
@@ -37,7 +41,6 @@ import {
 } from "@/lib/resource-relations.mjs";
 import { updateResourceRelation } from "@/lib/resource-relation-actions";
 import { useDocuments } from "@/lib/documents";
-import type { AssetKind } from "@/lib/types";
 import { toast } from "sonner";
 import { KIND_LABEL } from "@/lib/status";
 import { t } from "@/lib/i18n";
@@ -66,6 +69,37 @@ function GraphNode({ id, data, isConnectable }: NodeProps<AssetNode>) {
   useEffect(() => updateNodeInternals(id), [id, data.vertical, updateNodeInternals]);
   const asset = data.asset;
   const Icon = ICONS[asset.kind];
+  const openAsset: MouseEventHandler<HTMLButtonElement> = async (event) => {
+    const button = event.currentTarget;
+    const graph = button.closest(".asset-graph");
+    const inFullscreen = graph && document.fullscreenElement === graph;
+    if (asset.kind !== "document" && !inFullscreen) {
+      openFromEvent(event, asset.kind, asset.id);
+      return;
+    }
+    const { left: x, top: y, width: w, height: h } = button.getBoundingClientRect();
+    if (inFullscreen) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        toast.error(t("无法退出关系图全屏。"));
+        return;
+      }
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    if (asset.kind !== "document") {
+      useAppStore
+        .getState()
+        .setExpanded({ kind: asset.kind, id: asset.id, origin: { x, y, w, h } });
+      return;
+    }
+    try {
+      await useDocuments.getState().open(asset.id);
+      useAppStore.getState().setView("docs");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    }
+  };
   return (
     <div className="asset-graph-node" data-asset-id={asset.id} data-asset-kind={asset.kind}>
       <Handle
@@ -80,19 +114,7 @@ function GraphNode({ id, data, isConnectable }: NodeProps<AssetNode>) {
         </span>
         {asset.kind !== "document" && <StatusBadge status={asset.status} pending={asset.pending} />}
       </div>
-      <button
-        className="nodrag asset-name"
-        title={t("查看 {0}", asset.name)}
-        onClick={(e) => {
-          if (asset.kind === "document") {
-            void useDocuments
-              .getState()
-              .open(asset.id)
-              .then(() => useAppStore.getState().setView("docs"))
-              .catch((error) => toast.error(String(error.message)));
-          } else openFromEvent(e, asset.kind as AssetKind, asset.id);
-        }}
-      >
+      <button className="nodrag asset-name" title={t("查看 {0}", asset.name)} onClick={openAsset}>
         <span>{asset.name}</span>
         <small>{asset.detail}</small>
       </button>
@@ -159,6 +181,8 @@ function GraphCanvas({ rows, relations }: { rows: ResourceRow[]; relations: Rela
   const [layoutRevision, setLayoutRevision] = useState(0);
   const nodesInitialized = useNodesInitialized();
   const [linkMode, setLinkMode] = useState(false);
+  const [minimap, setMinimap] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const graph = useMemo(
     () => resourceGraph(rows, relations, vertical),
     [rows, relations, vertical],
@@ -222,6 +246,23 @@ function GraphCanvas({ rows, relations }: { rows: ResourceRow[]; relations: Rela
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
+    const syncFullscreen = () => setFullscreen(document.fullscreenElement === container.current);
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+  const toggleFullscreen = async () => {
+    const element = container.current;
+    if (!element) return;
+    const exiting = document.fullscreenElement === element;
+    try {
+      if (exiting) await document.exitFullscreen();
+      else await element.requestFullscreen();
+    } catch {
+      toast.error(t(exiting ? "无法退出关系图全屏。" : "无法全屏显示关系图。"));
+    }
+  };
+  const fullscreenLabel = t(fullscreen ? "退出关系图全屏" : "全屏查看关系图");
+  useEffect(() => {
     // 数据更新保留拖动位置；筛选导致节点集合变化时重新布局并适配。
     const preserve = previousTopology.current === topology;
     previousTopology.current = topology;
@@ -271,7 +312,11 @@ function GraphCanvas({ rows, relations }: { rows: ResourceRow[]; relations: Rela
           "node.a11yDescription.default": t("资产节点"),
           "node.a11yDescription.keyboardDisabled": t("资产节点"),
         }}
-      />
+      >
+        {minimap && nodes.length > 0 && (
+          <MiniMap className="graph-minimap" ariaLabel={t("导航小地图")} pannable zoomable />
+        )}
+      </ReactFlow>
       <div className="graph-toolbar">
         <span className="graph-count">
           {t("{0} 项资源 · {1} 条已确认关联", rows.length, graph.edges.length)}
@@ -287,6 +332,28 @@ function GraphCanvas({ rows, relations }: { rows: ResourceRow[]; relations: Rela
           >
             <Link2 className="size-4" />
           </Button>
+          <Button
+            size="icon-sm"
+            variant={minimap ? "secondary" : "ghost"}
+            aria-pressed={minimap}
+            title={t("导航小地图")}
+            aria-label={t("导航小地图")}
+            onClick={() => setMinimap((visible) => !visible)}
+            disabled={nodes.length === 0}
+          >
+            <Map className="size-4" />
+          </Button>
+          {document.fullscreenEnabled && (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              title={fullscreenLabel}
+              aria-label={fullscreenLabel}
+              onClick={toggleFullscreen}
+            >
+              {fullscreen ? <Shrink className="size-4" /> : <Expand className="size-4" />}
+            </Button>
+          )}
           <Button
             size="icon-sm"
             variant="ghost"

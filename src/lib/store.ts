@@ -114,6 +114,7 @@ export interface AppState extends Snapshot {
   activity: ActivityItem[];
   expanded: ExpandState | null;
   relationFocus: AssetRef | null;
+  reminderFocusId: string | null;
   sshServerId: string | null;
   sshSessionIds: string[];
   commandOpen: boolean;
@@ -137,7 +138,9 @@ export interface AppState extends Snapshot {
   mobileNav: boolean;
   hydrated: boolean;
 
-  setView: (view: ViewId, options?: { relationFocus: AssetRef }) => void;
+  setView: (view: ViewId, options?: { relationFocus?: AssetRef; reminderFocusId?: string }) => void;
+  openReminder: (id: string) => void;
+  clearReminderFocus: () => void;
   setFilter: (f: "all" | "attention") => void;
   setQuery: (q: string) => void;
   toggleTag: (tag: string) => void;
@@ -181,7 +184,7 @@ export interface AppState extends Snapshot {
   log: (
     text: string,
     kind?: ActivityItem["kind"],
-    metadata?: Pick<ActivityItem, "incident" | "renewal">,
+    metadata?: Pick<ActivityItem, "incident" | "renewal" | "asset">,
   ) => void;
   resetDemo: () => void;
   importSnapshot: (snap: Snapshot) => void;
@@ -265,7 +268,7 @@ function logIncident(
     warning: () => t("「{0}」状态变为注意", name),
     offline: () => t("「{0}」出现告警", name),
   }[change]();
-  state.log(text, kind, { incident: change });
+  state.log(text, kind, { incident: change, asset: { kind, id: next.id } });
 }
 
 export const useAppStore = create<AppState>()(
@@ -298,6 +301,7 @@ export const useAppStore = create<AppState>()(
         }),
       activity: initialActivity(),
       relationFocus: null,
+      reminderFocusId: null,
       hydrated: false,
 
       // A tag selection belongs to the list you picked it in.
@@ -314,7 +318,10 @@ export const useAppStore = create<AppState>()(
           phoneFilter: "all",
           phoneFocusId: null,
           phoneCreateRequested: false,
+          reminderFocusId: view === "renewals" ? (options?.reminderFocusId ?? null) : null,
         }),
+      openReminder: (id) => get().setView("renewals", { reminderFocusId: id }),
+      clearReminderFocus: () => set({ reminderFocusId: null }),
       setCreatePickerOpen: (createPickerOpen) => set({ createPickerOpen, commandOpen: false }),
       setPhoneFilter: (phoneFilter) => set({ phoneFilter, phoneFocusId: null }),
       openPhones: (options = {}) =>
@@ -343,7 +350,14 @@ export const useAppStore = create<AppState>()(
       // Sets both at once: `setView` clears the selection on its own, which is
       // right everywhere except here, where the tag *is* the destination.
       focusTag: (tag) =>
-        set({ view: "tags", tagFilter: [tag], query: "", mobileNav: false, expanded: null, relationFocus: null }),
+        set({
+          view: "tags",
+          tagFilter: [tag],
+          query: "",
+          mobileNav: false,
+          expanded: null,
+          relationFocus: null,
+        }),
       setGroupByTag: (groupByTag) => set({ groupByTag }),
       setExpanded: (expanded) => {
         const previous = get().expanded;
@@ -438,12 +452,22 @@ export const useAppStore = create<AppState>()(
       upsertServer: (s) => {
         const state = get();
         set({ servers: upsert(state.servers, s) });
-        logIncident(state, "server", state.servers.find((server) => server.id === s.id), s);
+        logIncident(
+          state,
+          "server",
+          state.servers.find((server) => server.id === s.id),
+          s,
+        );
       },
       upsertDomain: (s) => {
         const state = get();
         set({ domains: upsert(state.domains, s) });
-        logIncident(state, "domain", state.domains.find((domain) => domain.id === s.id), s);
+        logIncident(
+          state,
+          "domain",
+          state.domains.find((domain) => domain.id === s.id),
+          s,
+        );
       },
       upsertMail: (s) => set({ mailboxes: upsert(get().mailboxes, s) }),
       upsertAi: (s) => set({ aiAssets: upsert(get().aiAssets, s) }),
@@ -465,7 +489,12 @@ export const useAppStore = create<AppState>()(
       upsertCert: (s) => {
         const state = get();
         set({ certs: upsert(state.certs, s) });
-        logIncident(state, "cert", state.certs.find((cert) => cert.id === s.id), s);
+        logIncident(
+          state,
+          "cert",
+          state.certs.find((cert) => cert.id === s.id),
+          s,
+        );
       },
       upsertService: (s) => set({ services: upsert(get().services, s) }),
       upsertReminder: (reminder) =>

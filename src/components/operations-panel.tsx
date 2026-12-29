@@ -23,6 +23,7 @@ import {
   assetEntries,
   calendarItems,
   createCalendar,
+  DEFAULT_REMINDER_DAYS,
   refKey,
   type AssetRef,
 } from "@/lib/operations";
@@ -34,21 +35,36 @@ import { downloadText, formatDate } from "@/lib/utils";
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function CalendarExport() {
+  const [exporting, setExporting] = useState(false);
+
+  async function exportReminders() {
+    setExporting(true);
+    try {
+      const prefs = await desktop()?.preferences.get();
+      const items = calendarItems(useAppStore.getState(), new Date(), prefs?.reminderDays);
+      if (!items.length) {
+        toast(t("没有待处理的事项，全部正常。"));
+        return;
+      }
+      downloadText("helself-reminders.ics", createCalendar(items), "text/calendar;charset=utf-8");
+      toast(t("已导出 {0} 项提醒", items.length));
+    } catch (err) {
+      console.error("CalendarExport: failed to export reminders", err);
+      toast.error(t("无法导出提醒日历，请重试。"));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <Button
       variant="ghost"
       size="icon-sm"
       title={t("导出提醒日历")}
       aria-label={t("导出提醒日历")}
-      onClick={() => {
-        const items = calendarItems(useAppStore.getState());
-        if (!items.length) {
-          toast(t("没有待处理的事项，全部正常。"));
-          return;
-        }
-        downloadText("helself-reminders.ics", createCalendar(items), "text/calendar;charset=utf-8");
-        toast(t("已导出 {0} 项提醒", items.length));
-      }}
+      disabled={exporting}
+      aria-busy={exporting}
+      onClick={exportReminders}
     >
       <CalendarArrowDown className="size-4" />
     </Button>
@@ -433,7 +449,7 @@ export function DesktopSettings() {
             <span>{t("到期前多少天开始提醒")}</span>
             <select
               aria-label={t("到期前多少天开始提醒")}
-              value={prefs.reminderDays ?? 21}
+              value={prefs.reminderDays ?? DEFAULT_REMINDER_DAYS}
               disabled={busy}
               onChange={(e) => void save({ reminderDays: Number(e.target.value) })}
               className="rounded-md border border-line bg-card px-2 py-1"

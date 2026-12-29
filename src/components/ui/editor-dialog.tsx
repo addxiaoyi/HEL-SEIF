@@ -7,11 +7,13 @@ import { t } from "@/lib/i18n";
 export function EditorDialog({
   title,
   closeLabel,
+  returnFocusId,
   onClose,
   children,
 }: {
   title: string;
   closeLabel?: string;
+  returnFocusId?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -35,8 +37,10 @@ export function EditorDialog({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            const target = returnFocus.current;
             requestAnimationFrame(() => {
+              const target =
+                (returnFocusId ? document.getElementById(returnFocusId) : null) ??
+                returnFocus.current;
               if (
                 target?.isConnected &&
                 !document.querySelector(

@@ -92,8 +92,16 @@ export interface CalendarItem {
   detail: string;
 }
 
+export const DEFAULT_REMINDER_DAYS = 21;
+const MIN_PHONE_REMINDER_DAYS = 30;
+const DAY_MS = 86_400_000;
+
 // 无到期日的告警放在导出当天；固定 UID 便于日历再次导入时识别同一事项。
-export function calendarItems(s: Snapshot, now = new Date()): CalendarItem[] {
+export function calendarItems(
+  s: Snapshot,
+  now = new Date(),
+  leadDays = DEFAULT_REMINDER_DAYS,
+): CalendarItem[] {
   const today = now.toISOString().slice(0, 10);
   const out: CalendarItem[] = [];
   const add = (kind: string, id: string, title: string, date: string, detail: string) => {
@@ -102,7 +110,7 @@ export function calendarItems(s: Snapshot, now = new Date()): CalendarItem[] {
   };
   for (const record of s.phoneNumbers ?? []) {
     const expiry = phoneExpiry(record.expiresAt, now);
-    if (expiry.days !== null && expiry.days <= 30)
+    if (expiry.days !== null && expiry.days <= Math.max(MIN_PHONE_REMINDER_DAYS, leadDays))
       add(
         "phone",
         record.id,
@@ -126,7 +134,7 @@ export function calendarItems(s: Snapshot, now = new Date()): CalendarItem[] {
   ] as const) {
     for (const x of entries) {
       const date = "renewsAt" in x ? x.renewsAt : x.expiresAt;
-      const due = Date.parse(date) <= now.getTime() + 21 * 86_400_000;
+      const due = Date.parse(date) <= now.getTime() + leadDays * DAY_MS;
       if (x.status !== "online" || due)
         add(
           kind,
@@ -137,8 +145,8 @@ export function calendarItems(s: Snapshot, now = new Date()): CalendarItem[] {
         );
     }
   }
-  // VPS 优先使用单独的提醒天数，默认窗口为 21 天。到期提醒与异常提醒使用不同的 ID。
-  for (const x of extraExpiryCandidates(s, now))
+  // 到期提醒与异常提醒使用不同的 ID。
+  for (const x of extraExpiryCandidates(s, now, leadDays))
     add(
       `${x.kind}-expiry`,
       x.id,

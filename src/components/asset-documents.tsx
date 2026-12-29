@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, FileText, Link2, Unlink } from "lucide-react";
 import { toast } from "sonner";
 import { useDocuments } from "@/lib/documents";
+import { updateDocumentBinding } from "@/lib/resource-relation-actions";
 import { refKey, type AssetRef } from "@/lib/operations";
 import { useAppStore } from "@/lib/store";
 import { Button } from "./ui/button";
@@ -58,14 +59,7 @@ export function AssetDocuments({ asset }: { asset: AssetRef }) {
     if (busy) return;
     setBusy(true);
     try {
-      // 复用文档草稿与保存队列，避免覆盖用户尚未落盘的正文。
-      await useDocuments.getState().open(id);
-      const state = useDocuments.getState();
-      const doc = state.drafts[id];
-      const bindings = doc.bindings.filter((ref) => refKey(ref) !== refKey(asset));
-      if (linked) bindings.push({ kind: asset.kind, id: asset.id });
-      state.change({ ...doc, bindings });
-      await useDocuments.getState().flush(id);
+      await updateDocumentBinding(id, asset, linked);
       setChoosing(false);
       setQuery("");
       toast.success(t(linked ? "已关联文档" : "已解除关联，文档仍保留"));

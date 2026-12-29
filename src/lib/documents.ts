@@ -67,7 +67,8 @@ const local: DocumentsBridge = {
   },
   async save(doc, options) {
     // 先加载解析器，让版本检查和本地写入在同一轮同步执行。
-    const parser = typeof doc.markdown === "string" ? await import("./document-markdown.mjs") : null;
+    const parser =
+      typeof doc.markdown === "string" ? await import("./document-markdown.mjs") : null;
     const raw = localStorage.getItem("nanpad-doc:" + doc.id);
     const existing: DocumentAsset | null = raw ? JSON.parse(raw) : null;
     if (doc.createOnly && existing) return withRevision(existing);
@@ -79,9 +80,10 @@ const local: DocumentsBridge = {
     const { createOnly: _createOnly, revision: _revision, ...content } = doc;
     const next = {
       ...content,
-      content: parser && typeof content.markdown === "string"
-        ? parser.markdownContent(content.markdown)
-        : content.content,
+      content:
+        parser && typeof content.markdown === "string"
+          ? parser.markdownContent(content.markdown)
+          : content.content,
       updatedAt: new Date().toISOString(),
     };
     localStorage.setItem("nanpad-doc:" + doc.id, JSON.stringify(next));
@@ -93,6 +95,9 @@ const local: DocumentsBridge = {
 };
 function api() {
   return desktop()?.documents ?? (isWeb() ? webDocuments : local);
+}
+export async function readDocument(id: string): Promise<DocumentAsset> {
+  return withRevision(await api().get(id));
 }
 function withRevision(doc: DocumentAsset): DocumentAsset {
   return doc.revision ? doc : { ...doc, revision: documentRevision(doc) };

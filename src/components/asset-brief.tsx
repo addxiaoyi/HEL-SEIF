@@ -56,7 +56,7 @@ export function AssetBrief({
   }, []);
 
   const key = resourceKey(asset);
-  const { current, related } = useMemo(() => {
+  const { current, relationCount, related } = useMemo(() => {
     const rows = resourceRows(assetRows(state), documents, state);
     const byKey = new Map(rows.map((row) => [resourceKey(row), row]));
     const related: ResourceRow[] = [];
@@ -70,6 +70,7 @@ export function AssetBrief({
     related.sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
     return {
       current: byKey.get(key),
+      relationCount: related.length,
       related: related.filter((row) => row.kind !== "document" || asset.kind === "server"),
     };
   }, [state, documents, key, asset.kind]);
@@ -94,7 +95,7 @@ export function AssetBrief({
       <div className="asset-brief-links">
         <Button variant="outline" onClick={showRelations}>
           <Link2 aria-hidden="true" />
-          {t("关联图")} · {related.length}
+          {t("关联图")} · {relationCount}
         </Button>
         {related.slice(0, RELATED_PREVIEW).map((row) => (
           <Button

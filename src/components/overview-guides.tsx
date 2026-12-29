@@ -185,7 +185,7 @@ export function UpcomingRenewals({ showEmpty = false }: { showEmpty?: boolean })
                     type="button"
                     className="upcoming-row"
                     data-kind="reminder"
-                    onClick={() => state.setView("renewals")}
+                    onClick={() => state.openReminder(r.id)}
                   >
                     <span className="date-block" aria-label={r.dueAt}>
                       <span className="date-block-month">{r.dueAt.slice(5, 7)}</span>

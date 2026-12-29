@@ -290,7 +290,7 @@ export function dueTotals(entries) {
  * 托盘通知和日历导出共用的服务器、服务资产到期提醒。
  * @param {any} snapshot
  * @param {Date} [now]
- * @param {number} [withinDays] 未单独设置时的提前天数
+ * @param {number} [withinDays=21] 未单独设置时的提前天数
  */
 export function extraExpiryCandidates(snapshot, now = new Date(), withinDays = 21) {
   return renewableAssets(snapshot)
