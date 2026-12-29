@@ -11,13 +11,26 @@ import { AssetPicker } from "./asset-picker";
 import { Button } from "./ui/button";
 import { Field, Input, Select } from "./ui/input";
 
-export function AssetOrganizer() {
+export function AssetOrganizer({
+  initial = [],
+  onApplied,
+}: {
+  initial?: string[];
+  onApplied?: () => void;
+}) {
   const [open, setOpen] = useState(false);
+  const label = initial.length ? t("整理所选 {0} 项", initial.length) : t("批量整理");
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        <Button variant="ghost" size="icon-sm" title={t("批量整理")} aria-label={t("批量整理")}>
+        <Button
+          variant={initial.length ? "solid" : "ghost"}
+          size={initial.length ? "md" : "icon-sm"}
+          title={label}
+          aria-label={label}
+        >
           <ListChecks className="size-4" />
+          {initial.length > 0 && <span>{label}</span>}
         </Button>
       </Dialog.Trigger>
       <Dialog.Portal>
@@ -34,16 +47,22 @@ export function AssetOrganizer() {
               </Button>
             </Dialog.Close>
           </div>
-          <OrganizerBody close={() => setOpen(false)} />
+          <OrganizerBody
+            initial={initial}
+            onApplied={() => {
+              setOpen(false);
+              onApplied?.();
+            }}
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function OrganizerBody({ close }: { close: () => void }) {
+function OrganizerBody({ initial, onApplied }: { initial: string[]; onApplied: () => void }) {
   const state = useAppStore();
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState(initial);
   const [mode, setMode] = useState<"tags" | "links">("tags");
   const [tagMode, setTagMode] = useState<"add" | "remove">("add");
   const [tags, setTags] = useState("");
@@ -81,7 +100,7 @@ function OrganizerBody({ close }: { close: () => void }) {
           }
           state.log(t("已整理 {0} 项资产", refs.length));
           toast.success(t("已整理 {0} 项资产", refs.length));
-          close();
+          onApplied();
         } catch (error) {
           toast.error(error instanceof Error ? error.message : String(error));
         } finally {

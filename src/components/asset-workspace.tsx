@@ -16,6 +16,7 @@ import {
   getSortedRowModel,
   useReactTable,
   type ColumnDef,
+  type RowSelectionState,
   type SortingState,
 } from "@tanstack/react-table";
 import { useAppStore } from "@/lib/store";
@@ -30,10 +31,12 @@ import { KIND_LABEL } from "@/lib/status";
 import { t, getLocale, intlLocale } from "@/lib/i18n";
 import { daysUntil, formatDate, formatUsd } from "@/lib/utils";
 import { openFromEvent } from "@/lib/open-asset";
+import { AssetOrganizer } from "./asset-organizer";
 import { Button } from "./ui/button";
 import { Select } from "./ui/input";
 import { StatusBadge } from "./ui/status-badge";
 import { DnsManager } from "./integrations/dns-manager";
+import "./asset-organization.css";
 
 const AssetGraph = lazy(() => import("./asset-graph"));
 
@@ -41,6 +44,7 @@ export function AssetWorkspace() {
   const s = useAppStore();
   const configuredLayout = useSettings((state) => state.assetLayout);
   const layout = s.view === "relations" ? "graph" : configuredLayout;
+  const relationFocus = s.view === "relations" ? s.relationFocus : null;
   const kind = VIEW_ASSET_KIND[s.view];
   const documents = useDocuments((state) => state.list);
   const [all, setAll] = useState(false);
@@ -64,10 +68,14 @@ export function AssetWorkspace() {
   );
   const graphRows = useMemo(() => {
     if (!graph) return [];
-    return s.view === "relations" || all
-      ? resources.filter((row) => !s.query || row.search.includes(s.query.toLocaleLowerCase()))
-      : relatedResources(resources, relations, rows);
-  }, [graph, s.view, s.query, all, resources, relations, rows]);
+    if (s.view !== "relations" && !all) return relatedResources(resources, relations, rows);
+    const visible = relationFocus
+      ? relatedResources(resources, relations, [relationFocus])
+      : resources;
+    const query = s.query.trim().toLocaleLowerCase();
+    return query ? visible.filter((row) => row.search.includes(query)) : visible;
+  }, [graph, s.view, s.query, all, resources, relations, rows, relationFocus]);
+  const showAllRelations = () => useAppStore.setState({ relationFocus: null });
   return (
     <div className="asset-workspace">
       <div className="workspace-summary flex flex-wrap items-center justify-between gap-2">
@@ -76,6 +84,11 @@ export function AssetWorkspace() {
             ? t("{0} 项资源", graphRows.length.toLocaleString(intlLocale()))
             : t("{0} 项资产", rows.length.toLocaleString(intlLocale()))}
         </span>
+        {relationFocus && (
+          <Button size="sm" variant="ghost" onClick={showAllRelations}>
+            {t("显示全部资源")}
+          </Button>
+        )}
         {layout === "graph" && s.view !== "relations" && (
           <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>
             {t(all ? "当前资产与关联资源" : "全部资源")}
@@ -95,7 +108,11 @@ export function AssetWorkspace() {
       ) : rows.length === 0 ? (
         <p className="workspace-empty">{t("没有匹配的资产")}</p>
       ) : (
-        <AssetTable key={kind ?? "all"} rows={rows} kind={kind} />
+        <AssetTable
+          key={JSON.stringify([s.view, s.query, s.filter, s.tagFilter])}
+          rows={rows}
+          kind={kind}
+        />
       )}
     </div>
   );
@@ -131,6 +148,7 @@ const SERVICE_CATEGORY_LABEL: Record<string, string> = {
 function AssetTable({ rows, kind }: { rows: AssetRow[]; kind?: AssetKind }) {
   const [sorting, setSorting] = useState<SortingState>([{ id: "name", desc: false }]);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 25 });
+  const [selection, setSelection] = useState<RowSelectionState>({});
   const [dns, setDns] = useState<AssetRow | null>(null);
   const locale = getLocale();
   const columns = useMemo<ColumnDef<AssetRow>[]>(() => {
@@ -400,28 +418,57 @@ function AssetTable({ rows, kind }: { rows: AssetRow[]; kind?: AssetKind }) {
   const table = useReactTable({
     data: rows,
     columns,
-    state: { sorting, pagination },
+    state: { sorting, pagination, rowSelection: selection },
     onSortingChange: setSorting,
     onPaginationChange: setPagination,
+    onRowSelectionChange: setSelection,
     getRowId: refKey,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
   });
+  const selected = table.getSelectedRowModel().rows.map((row) => row.id);
+  const selectAll = () => table.toggleAllRowsSelected(true);
+  const clearSelection = () => table.resetRowSelection();
+  const columnWidth = table
+    .getVisibleLeafColumns()
+    .reduce((sum, column) => sum + (column.columnDef.meta?.width ?? 120), 0);
   return (
     <>
+      {selected.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pb-2">
+          <AssetOrganizer initial={selected} onApplied={clearSelection} />
+          {selected.length < rows.length && (
+            <Button variant="outline" onClick={selectAll}>
+              {t("选择全部 {0} 项结果", rows.length)}
+            </Button>
+          )}
+          <Button variant="ghost" onClick={clearSelection}>
+            {t("取消选择")}
+          </Button>
+        </div>
+      )}
       <div className="asset-table-scroll" tabIndex={0} role="region" aria-label={t("资产表格")}>
         <table
-          className="asset-table"
-          style={{
-            minWidth: table
-              .getVisibleLeafColumns()
-              .reduce((sum, column) => sum + (column.columnDef.meta?.width ?? 120), 0),
-          }}
+          className="asset-table asset-table-selectable"
+          style={{ minWidth: `calc(var(--asset-selection-width) + ${columnWidth}px)` }}
         >
           <thead>
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id}>
+                <th scope="col" className="asset-selection-cell">
+                  <label className="asset-selection-control">
+                    <input
+                      type="checkbox"
+                      aria-label={t("选择本页资产")}
+                      checked={table.getIsAllPageRowsSelected()}
+                      ref={(input) => {
+                        if (input) input.indeterminate = table.getIsSomePageRowsSelected();
+                      }}
+                      onChange={table.getToggleAllPageRowsSelectedHandler()}
+                    />
+                  </label>
+                </th>
                 {group.headers.map((header) => (
                   <th
                     key={header.id}
@@ -456,7 +503,22 @@ function AssetTable({ rows, kind }: { rows: AssetRow[]; kind?: AssetKind }) {
           </thead>
           <tbody>
             {table.getRowModel().rows.map((row) => (
-              <tr key={row.id} data-asset-id={row.original.id} data-asset-kind={row.original.kind}>
+              <tr
+                key={row.id}
+                data-selected={row.getIsSelected() || undefined}
+                data-asset-id={row.original.id}
+                data-asset-kind={row.original.kind}
+              >
+                <td className="asset-selection-cell">
+                  <label className="asset-selection-control">
+                    <input
+                      type="checkbox"
+                      aria-label={t("选择资产 {0}", row.original.name)}
+                      checked={row.getIsSelected()}
+                      onChange={row.getToggleSelectedHandler()}
+                    />
+                  </label>
+                </td>
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
                 ))}
