@@ -2515,6 +2515,7 @@ export const EN: Record<string, string> = {
   插入链接: "Insert link",
   插入图片: "Insert image",
   撤销: "Undo",
+  "该续费记录已变化，无法撤销。": "This renewal has changed and can no longer be undone.",
   重做: "Redo",
   链接地址: "Link URL",
   插入: "Insert",
