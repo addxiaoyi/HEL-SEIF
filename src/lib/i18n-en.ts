@@ -93,7 +93,7 @@ export const EN: Record<string, string> = {
   读取本机额度: "Read local quota",
   "剩余 {0}%": "{0}% remaining",
   "重置于 {0}": "Resets at {0}",
-  "找不到 Antigravity CLI。安装后请重新启动知屿。":
+  "找不到 Antigravity CLI。安装后请重新启动 Helself。":
     "Antigravity CLI was not found. Install it and restart Helself.",
   "读取 Antigravity CLI 额度失败，请检查本机 CLI 的登录状态。":
     "Unable to read Antigravity CLI quotas. Check that you are signed in to the local CLI.",
