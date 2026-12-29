@@ -184,7 +184,7 @@ export interface AppState extends Snapshot {
   log: (
     text: string,
     kind?: ActivityItem["kind"],
-    metadata?: Pick<ActivityItem, "incident" | "renewal" | "asset">,
+    metadata?: Pick<ActivityItem, "incident" | "renewal" | "renewalMark" | "asset">,
   ) => void;
   resetDemo: () => void;
   importSnapshot: (snap: Snapshot) => void;

@@ -253,6 +253,12 @@ export interface Certificate extends ProbeMeta, Taggable {
 }
 
 export interface ActivityItem {
+  renewalMark?: {
+    id: string;
+    kind: import("../../electron/services/renewals.mjs").RenewalKind;
+    assetId: string;
+    undone?: true;
+  };
   renewal?: { id: string; amount: number; currency: BillingCurrency };
   incident?: "warning" | "offline" | "recovered";
   asset?: { kind: AssetKind; id: string };
