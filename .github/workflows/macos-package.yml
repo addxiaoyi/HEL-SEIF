@@ -30,13 +30,15 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.target == 'linux' && '["linux"]' || inputs.target == 'macos-arm64' && '["macos-arm64"]' || inputs.target == 'macos-x64' && '["macos-x64"]' || '["macos-arm64","macos-x64","linux"]') }}
-    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-24.04' || matrix.platform == 'macos-arm64' && 'macos-26' || 'macos-15-intel' }}
+    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-24.04' || matrix.platform == 'macos-arm64' && 'macos-15' || 'macos-15-intel' }}
     timeout-minutes: 25
     env:
       BUILD_ARCH: ${{ matrix.platform == 'macos-arm64' && 'arm64' || 'x64' }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v1.17.17
       - uses: actions/setup-node@v4
         with:
           node-version: 22
