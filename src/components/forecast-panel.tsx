@@ -10,7 +10,7 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import type { BillingCurrency } from "@/lib/types";
 import type { RenewalKind } from "../../electron/services/renewals.mjs";
-import { openFromEvent } from "./asset-card";
+import { openFromEvent } from "@/lib/open-asset";
 import { toast } from "sonner";
 import "./insights.css";
 

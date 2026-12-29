@@ -58,6 +58,8 @@ export const EN: Record<string, string> = {
   取消选择: "Clear selection",
   选择本页资产: "Select this page",
   "选择资产 {0}": "Select asset {0}",
+  显示全部资源: "Show all resources",
+  暂无待处理事项: "No items need attention",
   "添加服务器、域名或证书后，可在这里查看状态。":
     "Add servers, domains or certificates to see their status here.",
   "暂无可预测的续费。填写金额、周期和到期日后查看月度趋势。":

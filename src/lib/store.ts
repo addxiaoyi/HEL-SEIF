@@ -113,6 +113,7 @@ export interface AppState extends Snapshot {
   groupByTag: boolean;
   activity: ActivityItem[];
   expanded: ExpandState | null;
+  relationFocus: AssetRef | null;
   sshServerId: string | null;
   sshSessionIds: string[];
   commandOpen: boolean;
@@ -296,6 +297,7 @@ export const useAppStore = create<AppState>()(
           ),
         }),
       activity: initialActivity(),
+      relationFocus: null,
       hydrated: false,
 
       // A tag selection belongs to the list you picked it in.
@@ -303,6 +305,7 @@ export const useAppStore = create<AppState>()(
         set({
           view,
           expanded: null,
+          relationFocus: null,
           settingsPage: false,
           filter: "all",
           mobileNav: false,
@@ -340,7 +343,7 @@ export const useAppStore = create<AppState>()(
       // Sets both at once: `setView` clears the selection on its own, which is
       // right everywhere except here, where the tag *is* the destination.
       focusTag: (tag) =>
-        set({ view: "tags", tagFilter: [tag], query: "", mobileNav: false, expanded: null }),
+        set({ view: "tags", tagFilter: [tag], query: "", mobileNav: false, expanded: null, relationFocus: null }),
       setGroupByTag: (groupByTag) => set({ groupByTag }),
       setExpanded: (expanded) => {
         const previous = get().expanded;

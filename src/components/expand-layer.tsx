@@ -1,5 +1,6 @@
 import { vaultApi } from "@/lib/vault-api";
 import { AssetDocuments } from "./asset-documents";
+import { AssetBrief } from "./asset-brief";
 const PhoneBindings = lazy(() =>
   import("./phone-workspace").then((module) => ({ default: module.PhoneBindings })),
 );
@@ -150,6 +151,15 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
       <AssetRelations key={`links:${asset.kind}:${asset.id}`} asset={asset} />
     </div>
   );
+  const assetBrief = (
+    <AssetBrief
+      asset={{ kind: asset.kind, id: asset.id }}
+      onOpenRelations={(ref) => {
+        useAppStore.setState({ relationFocus: ref });
+        useAppStore.getState().setView("relations");
+      }}
+    />
+  );
   const accountInAside =
     !currentAccount &&
     asset.kind !== "service" &&
@@ -181,6 +191,7 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
       <div className="detail-layout">
         <div className="detail-column">
           {summary}
+          {assetBrief}
           <div className="detail-block">
             <Suspense fallback={<p className="p-5 text-sm text-muted">{t("正在加载…")}</p>}>
               <MetricHistory key={`metrics:${asset.id}`} serverId={asset.id} />
@@ -198,6 +209,7 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
       <div className="detail-layout">
         <div className="detail-column">
           {summary}
+          {assetBrief}
           {currentAccount && account}
         </div>
         <div className="detail-column">
