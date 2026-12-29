@@ -137,7 +137,7 @@ export interface AppState extends Snapshot {
   mobileNav: boolean;
   hydrated: boolean;
 
-  setView: (v: ViewId) => void;
+  setView: (view: ViewId, options?: { relationFocus: AssetRef }) => void;
   setFilter: (f: "all" | "attention") => void;
   setQuery: (q: string) => void;
   toggleTag: (tag: string) => void;
@@ -301,11 +301,11 @@ export const useAppStore = create<AppState>()(
       hydrated: false,
 
       // A tag selection belongs to the list you picked it in.
-      setView: (view) =>
+      setView: (view, options) =>
         set({
           view,
           expanded: null,
-          relationFocus: null,
+          relationFocus: view === "relations" ? (options?.relationFocus ?? null) : null,
           settingsPage: false,
           filter: "all",
           mobileNav: false,

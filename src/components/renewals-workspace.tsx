@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState, type MouseEvent } from "react";
 import {
   CalendarArrowDown,
   CalendarCheck2,
@@ -42,6 +42,14 @@ const CURRENCY_LABEL: Record<BillingCurrency, string> = { CNY: "人民币", USD:
 
 const kindLabel = (kind: RenewalKind) => t(kind === "phone" ? "号码" : KIND_LABEL[kind]);
 
+function jumpToSection(event: MouseEvent<HTMLButtonElement>) {
+  const id = event.currentTarget.getAttribute("aria-controls");
+  if (!id) return;
+  const section = document.getElementById(id);
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({ block: "start" });
+}
+
 export function RenewalsWorkspace() {
   const snapshot = useAppStore(
     useShallow((s) => ({
@@ -56,23 +64,52 @@ export function RenewalsWorkspace() {
   const [withinDays, setWithinDays] = useState<(typeof WINDOWS)[number]>(30);
   const summary = useMemo(() => spendSummary(snapshot), [snapshot]);
   const today = useLocalDay();
+  const hydrated = useAppStore((state) => state.hydrated);
   const timeline = useMemo(
     () => renewalTimeline(snapshot, { withinDays, now: new Date(today + "T12:00:00") }),
     [snapshot, withinDays, today],
   );
   const due = timeline.filter((entry) => entry.days >= 0).length;
+  const sectionId = useId();
+  const spendId = `${sectionId}-spend`;
+  const forecastId = `${sectionId}-forecast`;
+  const calendarId = `${sectionId}-calendar`;
+  const timelineId = `${sectionId}-timeline`;
+  const remindersId = `${sectionId}-reminders`;
+  const sections = [
+    ...(hydrated ? [[forecastId, "续费预测"] as const] : []),
+    [spendId, "费用概览"],
+    [calendarId, "续费日历"],
+    [timelineId, "到期时间线"],
+    ...(hydrated ? [[remindersId, "备忘提醒"] as const] : []),
+  ] as const;
   return (
-    <div className="overview-layout page-stagger">
-      <SpendHero summary={summary} due={due} withinDays={withinDays} />
-      <ForecastPanel snapshot={snapshot} />
-      <RemindersSection />
-      <RenewalCalendar snapshot={snapshot} />
+    <div className="renewals-workspace overview-layout page-stagger">
+      <SpendHero id={spendId} summary={summary} due={due} withinDays={withinDays} />
+      <nav className="renewals-section-links" aria-label={t("费用与续费版块")}>
+        {sections.map(([id, label]) => (
+          <Button
+            key={id}
+            size="sm"
+            variant="ghost"
+            aria-controls={id}
+            onClick={jumpToSection}
+          >
+            {t(label)}
+          </Button>
+        ))}
+      </nav>
+      <ForecastPanel id={forecastId} snapshot={snapshot} />
+      <RemindersSection sectionId={remindersId} />
+      <RenewalCalendar sectionId={calendarId} snapshot={snapshot} />
       <PageSection
+        id={timelineId}
+        tabIndex={-1}
         title={t("到期时间线")}
         description={t("未来 {0} 天内到期的资产，以及近 30 天已过期的。", withinDays)}
         aria-label={t("到期时间线")}
         action={
-          <div className="flex items-center gap-2">
+          <div className="renewal-actions">
             <div className="segmented" role="group" aria-label={t("时间范围")}>
               {WINDOWS.map((days) => (
                 <button
@@ -125,10 +162,12 @@ export function RenewalsWorkspace() {
 
 /** 费用概览：景深头图，浮层里是各币种的月度与年度支出。 */
 function SpendHero({
+  id,
   summary,
   due,
   withinDays,
 }: {
+  id: string;
   summary: ReturnType<typeof spendSummary>;
   due: number;
   withinDays: number;
@@ -148,7 +187,7 @@ function SpendHero({
       description={t("年付按 12 个月摊到每月，月付乘 12 计入全年；一次性费用单列。")}
       actions={<RateInput />}
     >
-      <section className="hero-stats" aria-label={t("费用概览")}>
+      <section id={id} tabIndex={-1} className="hero-stats" aria-label={t("费用概览")}>
         {currencies.map((currency) => {
           const totals = summary.byCurrency[currency];
           return (
@@ -367,7 +406,13 @@ function monthGrid(month: string) {
  * 续费日历：月视图里每天列出到期和按周期推算的续费，右侧是所选日期的事项。
  * 周一开头，固定 6 行，切换月份时整页从切换方向滑入。
  */
-function RenewalCalendar({ snapshot }: { snapshot: Parameters<typeof renewalCalendar>[0] }) {
+function RenewalCalendar({
+  snapshot,
+  sectionId,
+}: {
+  snapshot: Parameters<typeof renewalCalendar>[0];
+  sectionId: string;
+}) {
   const today = useLocalDay();
   const [month, setMonth] = useState(() => today.slice(0, 7));
   const [selected, setSelected] = useState(today);
@@ -410,6 +455,8 @@ function RenewalCalendar({ snapshot }: { snapshot: Parameters<typeof renewalCale
 
   return (
     <PageSection
+      id={sectionId}
+      tabIndex={-1}
       title={t("续费日历")}
       description={
         monthText

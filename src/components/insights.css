@@ -285,3 +285,57 @@
 .overview-layout > * {
   min-width: 0;
 }
+.overview-data-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.overview-data-grid > * {
+  min-width: 0;
+}
+.overview-quiet-state {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-size: var(--text-body);
+}
+.renewals-section-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding-block-end: 8px;
+  border-bottom: 1px solid var(--color-line);
+}
+.renewals-workspace section[id] {
+  scroll-margin-block-start: 12px;
+}
+.renewals-workspace .renewal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.renewals-workspace .hero-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+}
+.renewals-workspace .hero-stat {
+  min-width: 0;
+}
+@media (min-width: 1100px) {
+  .overview-data-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .renewals-section-links .ui-button,
+  .renewals-workspace .renewal-actions .segmented-item,
+  .renewals-workspace .renewal-actions .ui-button {
+    min-height: 44px;
+  }
+  .renewals-workspace .hero-stat-value {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

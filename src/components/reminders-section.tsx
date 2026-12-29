@@ -31,7 +31,7 @@ function blank(title = "", repeat: Reminder["repeat"] = "none", leadDays = 3): R
 }
 
 /** 费用与续费页的「备忘提醒」：自己写的事项与日期，大号倒计时。 */
-export function RemindersSection() {
+export function RemindersSection({ sectionId }: { sectionId?: string } = {}) {
   const reminders = useAppStore((s) => s.reminders);
   const servers = useAppStore((s) => s.servers);
   const expiring = useMemo(
@@ -63,6 +63,8 @@ export function RemindersSection() {
   const state = useAppStore.getState();
   return (
     <PageSection
+      id={sectionId}
+      tabIndex={sectionId ? -1 : undefined}
       title={t("备忘提醒")}
       description={t("查看资产到期提醒，或为其他事项新建普通提醒。")}
       aria-label={t("备忘提醒")}

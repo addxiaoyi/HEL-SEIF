@@ -287,14 +287,17 @@ export function dueTotals(entries) {
 }
 
 /**
- * 托盘通知用：服务器和服务资产新增的到期日（域名、证书、AI、号码沿用原有规则）。
+ * 托盘通知和日历导出共用的服务器、服务资产到期提醒。
  * @param {any} snapshot
  * @param {Date} [now]
- * @param {number} [withinDays]
+ * @param {number} [withinDays] 未单独设置时的提前天数
  */
 export function extraExpiryCandidates(snapshot, now = new Date(), withinDays = 21) {
   return renewableAssets(snapshot)
     .filter((x) => (x.kind === "server" || x.kind === "service") && x.date && !x.demo)
     .map((x) => ({ ...x, days: daysUntilDay(x.date, now) }))
-    .filter((x) => x.days <= withinDays);
+    .filter((x) => {
+      const reminderDays = x.expiryReminderDays ?? withinDays;
+      return reminderDays !== "off" && x.days <= reminderDays;
+    });
 }

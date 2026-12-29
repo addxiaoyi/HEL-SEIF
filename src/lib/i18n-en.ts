@@ -21,6 +21,7 @@ export const EN: Record<string, string> = {
   "按标记日期统计，横线表示没有可用金额记录。":
     "Grouped by date marked. A dash means no recorded amount.",
   续费预测: "Renewal forecast",
+  费用与续费版块: "Costs and renewals sections",
   预测币种: "Forecast currency",
   "今天至 {0} 月末": "Today through {0}",
   "{0} 预计续费 {1}，共 {2} 项": "{0} · {1} forecast across {2} renewals",
@@ -83,7 +84,7 @@ export const EN: Record<string, string> = {
   "剩余 {0}%": "{0}% remaining",
   "重置于 {0}": "Resets at {0}",
   "找不到 Antigravity CLI。安装后请重新启动知屿。":
-    "Antigravity CLI was not found. Install it and restart Zhiyu.",
+    "Antigravity CLI was not found. Install it and restart Helself.",
   "读取 Antigravity CLI 额度失败，请检查本机 CLI 的登录状态。":
     "Unable to read Antigravity CLI quotas. Check that you are signed in to the local CLI.",
   "Antigravity CLI 未返回可识别的额度，请确认 CLI 已登录且支持额度查询。":

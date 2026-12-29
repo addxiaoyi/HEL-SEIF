@@ -154,10 +154,7 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
   const assetBrief = (
     <AssetBrief
       asset={{ kind: asset.kind, id: asset.id }}
-      onOpenRelations={(ref) => {
-        useAppStore.setState({ relationFocus: ref });
-        useAppStore.getState().setView("relations");
-      }}
+      onOpenRelations={(ref) => useAppStore.getState().setView("relations", { relationFocus: ref })}
     />
   );
   const accountInAside =

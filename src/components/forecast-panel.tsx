@@ -17,9 +17,11 @@ import "./insights.css";
 export function ForecastPanel({
   snapshot,
   compact = false,
+  id,
 }: {
   snapshot: CostSnapshot;
   compact?: boolean;
+  id?: string;
 }) {
   const hydrated = useAppStore((s) => s.hydrated);
   const today = useLocalDay();
@@ -57,7 +59,7 @@ export function ForecastPanel({
   };
   if (!hydrated) return null;
   return (
-    <section className="insight" aria-label={t("续费预测")}>
+    <section id={id} tabIndex={id ? -1 : undefined} className="insight" aria-label={t("续费预测")}>
       <div className="insight-head">
         <h2>
           <ChartColumn />

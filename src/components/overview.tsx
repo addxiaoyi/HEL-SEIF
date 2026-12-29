@@ -134,12 +134,6 @@ export function Overview() {
     costs.services.length +
     costs.aiAssets.length +
     costs.certs.length + otherCount;
-  const insights = (
-    <div className="overview-data-grid">
-      <OperationsCenter />
-      <ForecastPanel snapshot={costs} compact />
-    </div>
-  );
   const statStrip = (
     <section className="stat-strip" aria-label={t("资产摘要")}>
       {stats.map(({ label, value, detail, icon: Icon, view }) => (
@@ -154,7 +148,7 @@ export function Overview() {
       ))}
     </section>
   );
-  const attentionSection = attention.length > 0 && (
+  const attentionSection = attention.length > 0 ? (
     <PageSection
       title={t("待处理事项")}
       description={t("点击分类查看异常资产")}
@@ -201,6 +195,10 @@ export function Overview() {
         ))}
       </div>
     </PageSection>
+  ) : (
+    <PageSection title={t("待处理事项")} aria-label={t("待处理事项")}>
+      <p className="overview-quiet-state">{t("暂无待处理事项")}</p>
+    </PageSection>
   );
   const serverSection = servers.length > 0 && (
     <PageSection
@@ -237,13 +235,24 @@ export function Overview() {
       </div>
     </PageSection>
   );
+  const priorities = (
+    <div className="overview-data-grid">
+      <div className="grid min-w-0 gap-5">
+        {attentionSection}
+        <OperationsCenter />
+      </div>
+      <div className="grid min-w-0 gap-5">
+        <UpcomingRenewals showEmpty />
+        <ForecastPanel snapshot={costs} compact />
+      </div>
+    </div>
+  );
   const headline = assetTotal
     ? counts.total
       ? t("{0} 项资产，{1} 项需要留意", assetTotal, counts.total)
       : t("{0} 项资产，一切正常", assetTotal)
     : t("从添加第一项资产开始");
 
-  // 网页版：宽屏仪表盘。上方是这台 VPS 的实时状态，下面左栏资产、右栏续费与动态。
   if (isWeb())
     return (
       <div className="web-dashboard page-stagger">
@@ -261,10 +270,14 @@ export function Overview() {
           <HostPulse />
         </LazyView>
         {statStrip}
-        {insights}
+        <div className="overview-data-grid">
+          <OperationsCenter />
+          <ForecastPanel snapshot={costs} compact />
+        </div>
         <div className="web-dashboard-grid">
           <div className="web-dashboard-col">
             {attentionSection}
+            {serverSection}
             <QuickStart />
           </div>
           <div className="web-dashboard-col">
@@ -322,32 +335,13 @@ export function Overview() {
         </div>
       </DepthHero>
 
+      {priorities}
       {statStrip}
-
-      <section className="overview-summary-line" aria-label={t("资产摘要")}>
-        {stats.map(({ label, value, view }) => (
-          <button type="button" key={view} onClick={() => setView(view)}>
-            <span>{t(label)}</span>
-            <strong>{value}</strong>
-          </button>
-        ))}
-      </section>
-      <div className="overview-data-grid">
-        <div className="grid min-w-0 gap-5">
-          {attentionSection ?? (
-            <PageSection title={t("待处理事项")} aria-label={t("待处理事项")}>
-              <p className="overview-quiet-state">{t("暂无待处理事项")}</p>
-            </PageSection>
-          )}
-          <OperationsCenter />
-        </div>
-        <div className="grid min-w-0 gap-5">
-          <UpcomingRenewals showEmpty />
-          <ForecastPanel snapshot={costs} compact />
-        </div>
-      </div>
       <QuickStart />
-      <ActivityJournal />
+      <div className={servers.length ? "overview-columns" : "grid gap-8"}>
+        {serverSection}
+        <ActivityJournal />
+      </div>
     </div>
   );
 }

@@ -137,7 +137,7 @@ export function calendarItems(s: Snapshot, now = new Date()): CalendarItem[] {
         );
     }
   }
-  // VPS 与服务资产的到期日与 AI 订阅相同，提前 21 天进入提醒；id 与异常提醒区分开。
+  // VPS 优先使用单独的提醒天数，默认窗口为 21 天。到期提醒与异常提醒使用不同的 ID。
   for (const x of extraExpiryCandidates(s, now))
     add(
       `${x.kind}-expiry`,
