@@ -1241,14 +1241,16 @@ function registerIpc() {
     portable: PORTABLE,
   }));
 
-  const updateEngine = electronUpdater.autoUpdater;
+  // Reading autoUpdater parses the native version, which can be 0.0 in development.
+  const supportsUpdates = app.isPackaged && process.platform === "win32";
+  const updateEngine = supportsUpdates ? electronUpdater.autoUpdater : null;
   const testFeedUrl = process.env.HELSELF_WINDOWS_UPDATE_TEST_FEED;
   const useLocalTestFeed =
     process.env.GITHUB_ACTIONS === "true" &&
     process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
     typeof testFeedUrl === "string" &&
     /^http:\/\/127\.0\.0\.1:\d+\/?$/.test(testFeedUrl);
-  updateEngine.setFeedURL(
+  updateEngine?.setFeedURL(
     useLocalTestFeed
       ? { provider: "generic", url: new URL(testFeedUrl).toString() }
       : {
@@ -1259,9 +1261,8 @@ function registerIpc() {
           releaseType: "release",
         },
   );
-  if (process.platform === "win32" && app.isPackaged && !PORTABLE)
-    updateEngine.installDirectory = dirname(process.execPath);
-  if (process.platform === "win32") {
+  if (updateEngine) {
+    if (!PORTABLE) updateEngine.installDirectory = dirname(process.execPath);
     const spawnInstaller = updateEngine.spawnLog.bind(updateEngine);
     updateEngine.spawnLog = (executable, args, ...rest) =>
       spawnInstaller(executable, orderNsisInstallArguments(args), ...rest);
@@ -1269,7 +1270,7 @@ function registerIpc() {
   const updates = new DesktopUpdater({
     engine: updateEngine,
     current: APP_VERSION,
-    supported: app.isPackaged && process.platform === "win32",
+    supported: supportsUpdates,
     // 便携版只检查新版本，由用户下载新压缩包覆盖，不运行安装器。
     manual: PORTABLE,
     publish: (state) => emit("app:update-status", state),
