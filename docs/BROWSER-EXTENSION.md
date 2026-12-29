@@ -1,10 +1,10 @@
 # 浏览器账号与文档助手
 
-本文对应Helself 1.6.0；本版同步插件版本与品牌下载入口，功能沿用已有账号与文档助手。Chrome / Edge 插件自动发现登录表单、提示已保存账号，选择后填写；识别刚提交的账号，确认一次即可加密保存到桌面端。腾讯文档、微信公众号文章、飞书、语雀等页面会出现文档保存提示。扩展采用 Manifest V3，尚未上架扩展商店。
+Helself 的 Chrome / Edge 插件可识别登录表单，按需填写已保存的账号，也可将新登录的账号加密保存到桌面端。在腾讯文档、微信公众号文章、飞书和语雀等页面，插件可提示保存文档。扩展采用 Manifest V3，目前通过 GitHub Releases 分发。
 
 ## 安装与配对
 
-1. 从 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases/latest) 下载同版桌面安装包和 `Helself-1.6.0-browser-extension.zip`。桌面「设置 → 浏览器插件」也有与本机版本对应的下载入口。
+1. 从 [GitHub 最新正式版](https://github.com/addxiaoyi/HEL-SEIF/releases/latest) 下载同版桌面安装包和 `Helself-<版本>-browser-extension.zip`。已安装桌面版时，可打开「设置 → 浏览器插件」下载与本机版本配套的 ZIP。
 2. 安装并打开Helself，完成资料设置并解锁密钥库。插件 ZIP 解压到固定目录，包内扩展目录为 `helself-browser-extension`。
 3. Chrome 打开 `chrome://extensions`，Edge 打开 `edge://extensions`，启用开发者模式，选择「加载已解压的扩展程序」，指定包含 `manifest.json` 的目录。
 4. 在Helself「设置 → 浏览器插件」生成并复制配对码，再打开浏览器工具栏的Helself插件，粘贴配对码并连接。主密码只在桌面端输入。

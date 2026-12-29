@@ -146,11 +146,12 @@ jobs:
         run: node scripts/installer-directory-integration.mjs
       - name: 验证自启偏好与卸载清理
         run: node scripts/installer-startup-integration.mjs
-      - name: 验证正式版彩色图标与任务栏分组
+      - name: 验证桌面程序与两种安装器的图标和任务栏分组
         shell: pwsh
         run: |
           $version = (Get-Content package.json | ConvertFrom-Json).version
-          node scripts/brand-icons-integration.mjs "release/v$version/win-unpacked/Helself.exe"
+          $directory = "release/v$version"
+          node scripts/brand-icons-integration.mjs "$directory/win-unpacked/Helself.exe" "$directory/Helself-$version-setup.exe" "$directory/Helself-$version-online-setup.exe"
       - name: 验证本机默认监控与 Markdown 导入
         run: |
           node scripts/local-usage-integration.mjs

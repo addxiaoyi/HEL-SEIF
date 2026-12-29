@@ -28,9 +28,9 @@ Helself 面向需要同时管理主机、域名、证书、邮箱、AI 订阅、
 
 Windows x64 用户可在[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download)选择在线安装器、离线安装包或便携版。下载区不可用时，可从 [GitHub 最新正式版](https://github.com/addxiaoyi/HEL-SEIF/releases/latest) 获取完整附件。
 
-安装软件不需要 Node.js。首次启动时创建本地主密码，再添加工作区资产。已有密钥库的用户可按原主密码继续使用。
+Windows 安装版不需要另外安装运行环境。首次启动时创建本地主密码，再添加工作区资产。已有密钥库的用户可按原主密码继续使用。
 
-支持应用内更新的安装版可在「设置 → 关于 → 软件更新」检查更新。从 Windows 1.17.3 迁移时，请按[历史版本迁移指南](docs/WINDOWS-HISTORICAL-UPGRADE.md)保留资料并卸载旧版，再安装到原目录。macOS 构建和未签名 CI 测试程序见 [macOS 构建说明](docs/MAC-BUILD.md)。Linux 包构建情况见 [v1.17.16 发布记录](docs/releases/v1.17.16.md)。
+支持应用内更新的安装版可在「设置 → 关于 → 软件更新」检查更新。从 Windows 1.17.3 迁移时，请按[历史版本迁移指南](docs/WINDOWS-HISTORICAL-UPGRADE.md)保留资料并卸载旧版，再安装到原目录。[macOS 构建说明](docs/MAC-BUILD.md)列出了限期构建归档与本机构建步骤。[Linux 打包记录](docs/releases/v1.17.16.md)见 v1.17.16 发布说明。
 
 自 v1.17.17 起，个人资料保存在本机。曾使用旧版社区账号的用户，可查阅[个人资料与旧版数据](docs/MAIN-IDENTITY.md)了解升级和恢复旧备份时的处理方式。
 
@@ -144,4 +144,4 @@ SSH 指标采集面向提供 /proc 的 Linux 主机。WHOIS 可能因注册局�
 
 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 提供发布说明与历史下载，[更新日志](CHANGELOG.md)汇总各版本的变化。
 
-**v1.17.16 发布记录。** 本版于 2026-12-28 公开发布，Windows 安装包未签名。公开在线安装和应用内更新均通过托管 Windows 验收。完整验收范围见 [v1.17.16 发布说明](docs/releases/v1.17.16.md)与 [QA 记录](docs/QA-2026-11-19.md)。
+**v1.17.17 已发布。** 此版更新应用图标和 Windows 在线安装器，将旧社区账号的可迁移资料保存在本机。Windows 安装器未签名，公开在线安装及从 v1.17.16 应用内升级均已通过验收。[v1.17.17 发布与验收记录](docs/releases/v1.17.17.md)
