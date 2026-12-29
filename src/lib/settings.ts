@@ -43,6 +43,7 @@ interface SettingsState {
   zoomReady: boolean;
   setZoomPercent: (value: ZoomPercent) => Promise<void>;
   /** 1 美元兑多少人民币；为空时续费视图按币种分开合计，不做换算。 */
+  annualBudgets: Record<"CNY" | "USD", number | null>;
   usdToCny: number | null;
   setUsdToCny: (rate: number | null) => void;
   assetLayout: "cards" | "table" | "graph";
@@ -54,6 +55,10 @@ interface SettingsState {
   resolved: ResolvedTheme;
   setTheme: (theme: ThemeChoice) => void;
   setResolved: (resolved: ResolvedTheme) => void;
+}
+
+function readBudget(n: unknown) {
+  return typeof n === "number" && n >= 0.01 && n <= 1e10 ? n : null;
 }
 
 function readRate(value: unknown): number | null {
@@ -129,6 +134,7 @@ export const useSettings = create<SettingsState>()(
       },
       quickStartHidden: false,
       setQuickStartHidden: (quickStartHidden) => set({ quickStartHidden }),
+      annualBudgets: { CNY: null, USD: null },
       usdToCny: null,
       setUsdToCny: (rate) => set({ usdToCny: readRate(rate) }),
       assetLayout: "cards",
@@ -157,6 +163,7 @@ export const useSettings = create<SettingsState>()(
           serverMonitorMinutes: s.serverMonitorMinutes,
           language: s.language,
           assetLayout: s.assetLayout,
+          annualBudgets: s.annualBudgets,
           usdToCny: s.usdToCny,
           zoomPercent: s.zoomPercent,
           toolsExpanded: s.toolsExpanded,
@@ -180,6 +187,10 @@ export const useSettings = create<SettingsState>()(
           sidebarCollapsed: saved?.sidebarCollapsed === true,
           quickStartHidden: saved?.quickStartHidden === true,
           documentListCollapsed: saved?.documentListCollapsed === true,
+          annualBudgets: {
+            CNY: readBudget(saved?.annualBudgets?.CNY),
+            USD: readBudget(saved?.annualBudgets?.USD),
+          },
           usdToCny: readRate(saved?.usdToCny),
         };
       },
