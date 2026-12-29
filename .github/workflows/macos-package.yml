@@ -30,10 +30,12 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.target == 'linux' && '["linux"]' || inputs.target == 'macos-arm64' && '["macos-arm64"]' || inputs.target == 'macos-x64' && '["macos-x64"]' || '["macos-arm64","macos-x64","linux"]') }}
-    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-24.04' || matrix.platform == 'macos-arm64' && 'macos-15' || 'macos-15-intel' }}
+    # 运行时依赖不编译原生模块，Intel 运行器也可以归档 ARM64 程序。
+    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-24.04' || 'macos-15-intel' }}
     timeout-minutes: 25
     env:
       BUILD_ARCH: ${{ matrix.platform == 'macos-arm64' && 'arm64' || 'x64' }}
+      ELECTRON_INSTALL_ARCH: ${{ matrix.platform == 'macos-arm64' && 'arm64' || 'x64' }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +46,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: 安装匹配本机架构的 Electron
+      - name: 安装匹配目标架构的 Electron
         run: node node_modules/electron/install.js
       - run: node --test scripts/package-stage.test.mjs
       - run: npm run typecheck
