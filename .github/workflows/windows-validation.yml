@@ -50,6 +50,12 @@ jobs:
       - run: node scripts/updater-engine-integration.mjs
       - run: npm run desktop:dist -- --win --x64 --publish never
       - run: npm run desktop:online
+      - name: 验证桌面程序与两种安装器的图标和任务栏分组
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $directory = "release/v$version"
+          node scripts/brand-icons-integration.mjs "$directory/win-unpacked/Helself.exe" "$directory/Helself-$version-setup.exe" "$directory/Helself-$version-online-setup.exe"
       - name: 验证安装、启动、覆盖升级和卸载
         shell: pwsh
         run: |
@@ -62,6 +68,8 @@ jobs:
           name: windows-validation
           path: |
             screenshots/qa-installed-*.png
+            screenshots/qa-installer-icon.png
+            screenshots/qa-online-installer-icon.png
             release/v*/Helself-*-setup.exe
             release/v*/Helself-*-setup.exe.blockmap
             release/v*/latest.yml
