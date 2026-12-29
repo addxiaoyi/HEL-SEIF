@@ -20,6 +20,8 @@
   <a href="CHANGELOG.md">更新日志</a>
 </p>
 
+<p align="center">Helself 基于 Songwo 开源的 <a href="https://github.com/Songwo/zhiyu">知屿（Zhiyu）</a> 二次开发。感谢原作者和上游贡献者。</p>
+
 ![Helself 资产总览](site/overview.png)
 
 Helself 面向需要同时管理主机、域名、证书、邮箱、AI 订阅、网站账号、密钥和运维文档的人。它把资料及其关系集中在桌面工作区，也提供可自托管的网页版。
