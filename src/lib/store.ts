@@ -24,6 +24,7 @@ import type {
 } from "./types";
 import { uid } from "./utils";
 import { t } from "./i18n.ts";
+import { incidentChange, type Infrastructure } from "./ops-health";
 import {
   openTerminalSession,
   leaveTerminalSession,
@@ -176,7 +177,11 @@ export interface AppState extends Snapshot {
     id: string,
     patch: Partial<Pick<Server, "cpu" | "memory" | "status" | "lastSeen">>,
   ) => void;
-  log: (text: string, kind?: ActivityItem["kind"]) => void;
+  log: (
+    text: string,
+    kind?: ActivityItem["kind"],
+    metadata?: Pick<ActivityItem, "incident" | "renewal">,
+  ) => void;
   resetDemo: () => void;
   importSnapshot: (snap: Snapshot) => void;
 }
@@ -243,6 +248,23 @@ const noopStorage: StateStorage = {
 function pickStorage(): StateStorage {
   if (typeof window === "undefined") return noopStorage;
   return isDesktop() ? diskStorage : isWeb() ? webStorage : window.localStorage;
+}
+
+function logIncident(
+  state: AppState,
+  kind: "server" | "domain" | "cert",
+  previous: Infrastructure | undefined,
+  next: Infrastructure,
+) {
+  const change = incidentChange(previous, next);
+  if (!change) return;
+  const name = "cn" in next ? next.cn : next.name;
+  const text = {
+    recovered: () => t("「{0}」已恢复正常", name),
+    warning: () => t("「{0}」状态变为注意", name),
+    offline: () => t("「{0}」出现告警", name),
+  }[change]();
+  state.log(text, kind, { incident: change });
 }
 
 export const useAppStore = create<AppState>()(
@@ -410,11 +432,16 @@ export const useAppStore = create<AppState>()(
         }),
       removePhoneNumber: (id) =>
         set({ phoneNumbers: get().phoneNumbers.filter((record) => record.id !== id) }),
-      upsertServer: (s) =>
-        set({
-          servers: upsert(get().servers, s),
-        }),
-      upsertDomain: (s) => set({ domains: upsert(get().domains, s) }),
+      upsertServer: (s) => {
+        const state = get();
+        set({ servers: upsert(state.servers, s) });
+        logIncident(state, "server", state.servers.find((server) => server.id === s.id), s);
+      },
+      upsertDomain: (s) => {
+        const state = get();
+        set({ domains: upsert(state.domains, s) });
+        logIncident(state, "domain", state.domains.find((domain) => domain.id === s.id), s);
+      },
       upsertMail: (s) => set({ mailboxes: upsert(get().mailboxes, s) }),
       upsertAi: (s) => set({ aiAssets: upsert(get().aiAssets, s) }),
       syncAiAccount: (account, assetId) => {
@@ -432,7 +459,11 @@ export const useAppStore = create<AppState>()(
           ),
         }),
       upsertSecret: (s) => set({ secrets: upsert(get().secrets, s) }),
-      upsertCert: (s) => set({ certs: upsert(get().certs, s) }),
+      upsertCert: (s) => {
+        const state = get();
+        set({ certs: upsert(state.certs, s) });
+        logIncident(state, "cert", state.certs.find((cert) => cert.id === s.id), s);
+      },
       upsertService: (s) => set({ services: upsert(get().services, s) }),
       upsertReminder: (reminder) =>
         set({
@@ -487,7 +518,7 @@ export const useAppStore = create<AppState>()(
           servers: get().servers.map((s) => (s.id === id ? { ...s, ...patch } : s)),
         }),
 
-      log: (text, kind = "system") =>
+      log: (text, kind = "system", metadata) =>
         set({
           activity: retainActivity([
             {
@@ -495,6 +526,7 @@ export const useAppStore = create<AppState>()(
               at: new Date().toISOString(),
               text,
               kind,
+              ...metadata,
             },
             ...get().activity,
           ]),
