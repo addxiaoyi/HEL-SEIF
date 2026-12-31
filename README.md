@@ -28,7 +28,7 @@ Helself 面向需要同时管理主机、域名、证书、邮箱、AI 订阅、
 
 ## 下载、安装与升级
 
-当前正式版为 **v1.17.17**。Windows x64 提供在线安装器、离线安装包和便携版。[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download) · [GitHub 最新正式版](https://github.com/addxiaoyi/HEL-SEIF/releases/latest)
+当前正式版为 **v1.17.18**。Windows x64 提供在线安装器、离线安装包和便携版。[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download) · [GitHub v1.17.18 正式版](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.18)
 
 | 下载选项   | 适用场景                                    |
 | ---------- | ------------------------------------------- |
@@ -38,7 +38,7 @@ Helself 面向需要同时管理主机、域名、证书、邮箱、AI 订阅、
 
 安装前请用同版本的 `SHA256SUMS.txt` 核对下载文件，并查看 `WINDOWS-SIGNATURES.json`（如有）或发布说明中的签名状态。如果 Windows 提示未知发布者，请先确认下载来源和签名状态，再决定是否运行。
 
-**首次使用。** Windows 安装版自带运行环境。打开后创建本地主密码，添加一项资产并设置续费或检查日期。[v1.17.17 使用教程](https://github.com/addxiaoyi/HEL-SEIF/blob/v1.17.17/docs/USER-GUIDE.md)
+**首次使用。** Windows 安装版自带运行环境。打开后创建本地主密码，添加一项资产并设置续费或检查日期。[v1.17.18 使用教程](https://github.com/addxiaoyi/HEL-SEIF/blob/v1.17.18/docs/USER-GUIDE.md)
 
 **从旧版升级。** 支持应用内更新的安装版可在「设置 → 关于 → 软件更新」检查更新。已有密钥库可用原主密码解锁。[Windows 1.17.3 迁移指南](docs/WINDOWS-HISTORICAL-UPGRADE.md) · [个人资料与旧版数据](docs/MAIN-IDENTITY.md)
 
@@ -58,9 +58,9 @@ Helself 面向需要同时管理主机、域名、证书、邮箱、AI 订阅、
 
 [界面一览](#界面一览) · [产品介绍](docs/PRODUCT.md)
 
-## 开发版进展
+## v1.17.18 新增功能
 
-开发工作区版本已更新为 **v1.17.18**，尚未正式发布。以下改进仍需随该版本完成发布。
+v1.17.18 已正式发布。
 
 - **文档搜索。** 按 `Ctrl+K` 搜索标题和正文，支持中文短词。正文命中显示片段，选择结果即可打开文档。桌面版和自托管网页版均可使用。
 - **资产整理。** 切换筛选、分页或视图时保留选择，可核对已选资产后批量加标签或建立关联。保存常用筛选后，可恢复关键词、标签、状态及服务排序。
@@ -69,7 +69,7 @@ Helself 面向需要同时管理主机、域名、证书、邮箱、AI 订阅、
 - **浏览器捕获。** 同一站点的待处理捕获会去重，重启桌面版后仍可继续处理。网页快照保存成功后，助手提供打开桌面文档的入口。
 - **自托管同步。** 工作区首次加载失败后可手动重试。加载成功后，隐藏标签页会暂停工作区轮询，回到页面时再检查更新。
 
-[开发版使用教程](docs/USER-GUIDE.md) · [v1.17.18 发布准备记录](docs/releases/v1.17.18.md)
+[v1.17.18 使用教程](docs/USER-GUIDE.md) · [v1.17.18 发布与验收记录](docs/releases/v1.17.18.md)
 
 ## 桌面版与网页版
 
@@ -159,3 +159,5 @@ SSH 指标采集面向提供 /proc 的 Linux 主机。WHOIS 可能因注册局�
 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 提供发布说明与历史下载，[更新日志](CHANGELOG.md)汇总各版本的变化。
 
 **v1.17.17** 更新了应用图标和 Windows 在线安装器，并将旧社区账号中可迁移的资料保存在本机。Windows 安装器以未签名方式分发。公开在线安装和从 v1.17.16 应用内升级均已通过验收。[v1.17.17 发布与验收记录](docs/releases/v1.17.17.md)
+
+**v1.17.18** 增加文档正文搜索、资产批量整理和保存筛选、异常资产依赖视图、活动 CSV 导出及持久浏览器捕获队列。版本同步知屿运营功能，补充续费预算、支出趋势和 VPS 独立提醒。Windows 安装器以未签名方式分发。Windows 安装与卸载、在线安装、从 v1.17.17 应用内升级、多架构 Web 镜像及公开下载入口均已通过验收。[v1.17.18 发布与验收记录](docs/releases/v1.17.18.md)
