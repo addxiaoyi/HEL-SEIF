@@ -157,6 +157,9 @@ let mailClient;
 let mailPush;
 let extensionBridge;
 let browserPasswords;
+let pendingDocumentOpen = null;
+let documentOpenSequence = 0;
+let documentRendererReady = false;
 let assetWrites = Promise.resolve();
 const recoveredAccounts = new Map();
 let tray = null;
@@ -179,18 +182,6 @@ let preferences = {
 };
 const tracker = new NotificationTracker();
 const writes = new Map();
-const captures = new CaptureQueue();
-function acceptCapture(argv) {
-  for (const value of argv) {
-    if (captures.add(value)) emit("capture:changed", {});
-  }
-}
-acceptCapture(process.argv);
-app.on("open-url", (event, url) => {
-  event.preventDefault();
-  acceptCapture([url]);
-  showWindow();
-});
 let preferenceWrites = Promise.resolve();
 const displayController = createDisplayController({
   read: () => preferences.zoomPercent,
@@ -492,10 +483,15 @@ async function createWindow() {
     stepDisplayZoom(command);
   });
   win.webContents.on("zoom-changed", (_event, direction) => stepDisplayZoom(direction));
-  win.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+  win.webContents.on("did-start-navigation", (event, _url, isInPlace, isMainFrame) => {
+    if (isMainFrame && event.sender === win?.webContents && !event.isSameDocument)
+      documentRendererReady = false;
     if (isMainFrame && !isInPlace) nativeTerminals?.closeAll();
   });
-  win.webContents.on("render-process-gone", () => nativeTerminals?.closeAll());
+  win.webContents.on("render-process-gone", () => {
+    documentRendererReady = false;
+    nativeTerminals?.closeAll();
+  });
   win.webContents.on("did-finish-load", () => {
     win?.webContents.setZoomFactor(preferences.zoomPercent / 100);
   });
@@ -510,6 +506,7 @@ async function createWindow() {
     }
   });
   win.on("closed", () => {
+    documentRendererReady = false;
     win = null;
   });
 
@@ -597,7 +594,7 @@ function handle(channel, fn, mainWindowOnly = true) {
   });
 }
 
-function registerIpc() {
+function registerIpc(captures, captureReady) {
   const integrations = new Integrations({
     file: join(app.getPath("userData"), "integrations.json"),
     secureStorage: safeStorage,
@@ -617,7 +614,7 @@ function registerIpc() {
     handle("images:" + method, (...args) => images[method](...args));
   handle("nodes:check", checkNode);
   const documents = new DocumentsStore(join(app.getPath("userData"), "documents"));
-  for (const method of ["list", "get", "save", "remove"])
+  for (const method of ["list", "search", "get", "save", "remove"])
     handle("documents:" + method, async (...args) => {
       const result =
         method === "save"
@@ -631,9 +628,29 @@ function registerIpc() {
       if (method === "save" || method === "remove") syncClient?.notifyLocalChange();
       return result;
     });
-  handle("capture:list", () => captures.list());
-  handle("capture:discard", (id) => {
-    captures.discard(id);
+  handle("capture:list", async () => {
+    await captureReady;
+    return captures.list();
+  });
+  handle("capture:confirm-saved", (id) => {
+    if (typeof id !== "string" || !id || id.length > 200)
+      throw new Error("待保存网站确认信息无效。");
+    const assertCurrent = unlockedSession();
+    return enqueueAssets(async () => {
+      await captureReady;
+      assertCurrent();
+      const secret = currentSnapshot.secrets?.find((item) => item.id === id);
+      const hasAccount = await vault.get("account:" + id);
+      assertCurrent();
+      if (!hasAccount || !["password", "account"].includes(secret?.kind))
+        throw new Error("账号资料尚未成功保存。");
+      // 已保存的账号 ID 可重复确认，以便界面在确认响应丢失后重试。
+      if (await captures.discard(id)) emit("capture:changed", {});
+    });
+  });
+  handle("capture:discard", async (id) => {
+    await captureReady;
+    if (await captures.discard(id)) emit("capture:changed", {});
   });
   vault = new Vault(vaultPath(app.getPath("userData")));
   // 外部恢复与写入冲突也会自动锁库，必须清理会话并通知界面隐藏已读取的凭据。
@@ -698,6 +715,15 @@ function registerIpc() {
     publishAssets: publishBrowserAssets,
     parse: parseDocumentAccounts,
   });
+  handle("documents:open-ready", () => {
+    documentRendererReady = true;
+    return { requests: pendingDocumentOpen ? [{ ...pendingDocumentOpen }] : [] };
+  });
+  handle("documents:open-acknowledge", (token) => {
+    if (typeof token !== "string" || pendingDocumentOpen?.token !== token) return false;
+    pendingDocumentOpen = null;
+    return true;
+  });
   handle("document-accounts:preview", (id) => documentAccounts.preview(id));
   handle("document-accounts:cancel", (ticket) => documentAccounts.cancel(ticket));
   handle("document-accounts:commit", async (input) => {
@@ -726,7 +752,21 @@ function registerIpc() {
     saveDocument: async (input, assertCurrent) => {
       const result = await saveBrowserDocument(documents, input, assertCurrent);
       emit("documents:changed", { document: await documents.get(result.id) });
-      return result;
+      return { ...result, canOpen: true };
+    },
+    openDocument: async (id, assertCurrent) => {
+      await documents.get(id);
+      assertCurrent();
+      const request =
+        pendingDocumentOpen?.id === id
+          ? pendingDocumentOpen
+          : { token: randomUUID(), id, sequence: ++documentOpenSequence };
+      pendingDocumentOpen = request;
+      if (documentRendererReady && win && !win.isDestroyed()) {
+        showWindow();
+        emit("documents:open-requested", request);
+      } else showWindow();
+      return { id };
     },
     // 手动发送仍聚焦窗口引导确认；自动采集在用户浏览网页时到达，只更新待确认数，不抢前台。
     onCapture: (item) => {
@@ -1702,9 +1742,27 @@ export const hostKeyId = (host, port) =>
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  const captures = new CaptureQueue(join(app.getPath("userData"), "browser-captures.json"));
+  const captureReady = captures.load();
+  async function acceptCapture(argv) {
+    await captureReady;
+    for (const value of argv) {
+      if (await captures.add(value)) emit("capture:changed", {});
+    }
+  }
+  void acceptCapture(process.argv).catch((error) =>
+    console.error("capture:startup", error.message),
+  );
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    void acceptCapture([url]).catch((error) => console.error("capture:open-url", error.message));
+    if (win) showWindow();
+  });
   app.on("second-instance", (_event, argv) => {
-    acceptCapture(argv);
-    showWindow();
+    void acceptCapture(argv).catch((error) =>
+      console.error("capture:second-instance", error.message),
+    );
+    if (win) showWindow();
   });
 
   app.whenReady().then(async () => {
@@ -1754,7 +1812,7 @@ if (!app.requestSingleInstanceLock()) {
       if (err.code !== "ENOENT") console.error("assets:load", err.message);
     }
     Menu.setApplicationMenu(buildMenu());
-    registerIpc();
+    registerIpc(captures, captureReady);
     // 操作系统锁屏或休眠立即锁库；恢复后由用户重新解锁。
     powerMonitor.on("lock-screen", lockVault);
     powerMonitor.on("suspend", lockVault);

@@ -1,5 +1,5 @@
 import { hostBridge } from "@/lib/web-bridge";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowLeft,
@@ -16,63 +16,54 @@ import { useAppStore } from "@/lib/store";
 import { useVault } from "@/lib/vault-state";
 import { t } from "@/lib/i18n";
 import { cn, uid } from "@/lib/utils";
-import {
-  deleteMailFolder,
-  mailFolderId,
-  moveMailboxes,
-  normalizeMailFolders,
-  type MailFolder,
-} from "@/lib/mail-folders";
-import { matchesTags } from "@/lib/tags";
+import { EMPTY_FOLDER, useFolderMatches } from "@/lib/use-folder-matches";
+import type { Mailbox } from "@/lib/types";
+import { deleteMailFolder, normalizeMailFolders, type MailFolder } from "@/lib/mail-folders";
 import { Button } from "./ui/button";
-import { Field, Input, Select } from "./ui/input";
+import { Field, Input } from "./ui/input";
 import { openFromEvent } from "@/lib/open-asset";
 import { MailReader } from "./mail-reader";
 import { MailAvatar, MailAppearanceEditor } from "./mail-avatar";
 import { CollectionCard } from "./ui/collection-card";
+import { FolderListPages, FolderListToolbar } from "./folder-list-controls";
+import { useFolderSelection } from "@/lib/use-folder-selection";
+import { useFolderMove } from "@/lib/use-folder-move";
+
+function mailboxSearch({ address, domain, notes }: Mailbox) {
+  return `${address} ${domain} ${notes}`;
+}
 
 export function MailWorkspace() {
-  const state = useAppStore();
-  const folders = normalizeMailFolders(state.mailFolders);
+  const mailboxes = useAppStore((state) => state.mailboxes);
+  const mailFolders = useAppStore((state) => state.mailFolders);
+  const folders = useMemo(() => normalizeMailFolders(mailFolders), [mailFolders]);
+  const globalQuery = useAppStore((state) => state.query);
+  const tagFilter = useAppStore((state) => state.tagFilter);
+  const filter = useAppStore((state) => state.filter);
+  const openComposer = useAppStore((state) => state.openComposer);
   const [active, setActive] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
   const [editor, setEditor] = useState<MailFolder | "new" | null>(null);
   const [reader, setReader] = useState<string | null>(null);
   const [appearance, setAppearance] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const query = state.query.trim().toLocaleLowerCase();
-  const matching = state.mailboxes.filter(
-    (mailbox) =>
-      `${mailbox.address} ${mailbox.domain} ${mailbox.notes} ${mailbox.tags.join(" ")} ${t(folders.find((item) => item.id === mailFolderId(mailbox, folders))?.name ?? "未分组")}`
-        .toLocaleLowerCase()
-        .includes(query) &&
-      matchesTags(mailbox, state.tagFilter) &&
-      (state.filter !== "attention" || mailbox.status !== "online"),
+  const { busy, move } = useFolderMove("mail", active);
+  const { groups, count, allFolders, visibleFolders, members } = useFolderMatches(
+    mailboxes,
+    folders,
+    globalQuery,
+    tagFilter,
+    filter,
+    mailboxSearch,
   );
-  const allFolders = [...folders, { id: "", name: t("未分组"), color: "amber" as const }];
   const folder = allFolders.find((item) => item.id === active);
-  const displayed = matching.filter((mailbox) => mailFolderId(mailbox, folders) === active);
-  const selectedIds = selected.filter((id) => displayed.some((mailbox) => mailbox.id === id));
+  const displayed = active === null ? EMPTY_FOLDER : (groups.get(active) ?? EMPTY_FOLDER);
+  const selection = useFolderSelection(
+    active,
+    active === null ? EMPTY_FOLDER : (members.get(active) ?? EMPTY_FOLDER),
+    displayed,
+    JSON.stringify([globalQuery, tagFilter, filter]),
+    busy,
+  );
 
-  async function move(target: string) {
-    setBusy(true);
-    try {
-      await useAppStore.setState((latest) => ({
-        mailboxes: moveMailboxes(
-          latest.mailboxes,
-          selectedIds,
-          target,
-          normalizeMailFolders(latest.mailFolders),
-        ),
-      }));
-      setSelected([]);
-      toast.success(t("邮箱已移动"));
-    } catch (error) {
-      toast.error(String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
   async function openReader(id: string) {
     if (!hostBridge()) {
       toast.error(t("邮件收发需要桌面端"));
@@ -90,9 +81,9 @@ export function MailWorkspace() {
               size="icon-sm"
               title={t("返回文件夹")}
               aria-label={t("返回文件夹")}
+              disabled={busy}
               onClick={() => {
                 setActive(null);
-                setSelected([]);
               }}
             >
               <ArrowLeft className="size-4" />
@@ -102,7 +93,7 @@ export function MailWorkspace() {
             {active === null ? t("邮箱文件夹") : t(folder?.name ?? "未分组")}
           </h2>
           <span className="text-meta text-muted">
-            {t("{0} 个邮箱", active === null ? matching.length : displayed.length)}
+            {t("{0} 个邮箱", active === null ? count : selection.visibleCount)}
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -112,12 +103,13 @@ export function MailWorkspace() {
               size="icon-sm"
               aria-label={t("编辑文件夹")}
               title={t("编辑文件夹")}
+              disabled={busy}
               onClick={() => setEditor(folder)}
             >
               <Pencil className="size-4" />
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => setEditor("new")}>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setEditor("new")}>
             <FolderPlus className="size-4" />
             {t("新建文件夹")}
           </Button>
@@ -125,109 +117,87 @@ export function MailWorkspace() {
       </div>
       {active === null ? (
         <div className="collection-grid">
-          {query &&
-            !matching.length &&
-            !allFolders.some((item) => t(item.name).toLocaleLowerCase().includes(query)) && (
-              <div className="col-span-full py-16 text-center text-muted">
-                <FolderOpen className="mx-auto mb-3 size-10" strokeWidth={1} />
-                <p>{t("没有匹配的邮箱。")}</p>
-              </div>
-            )}
-          {allFolders
-            .filter(
-              (item) =>
-                !query ||
-                t(item.name).toLocaleLowerCase().includes(query) ||
-                matching.some((mailbox) => mailFolderId(mailbox, folders) === item.id),
-            )
-            .map((item) => {
-              const mailboxes = matching.filter(
-                (mailbox) => mailFolderId(mailbox, folders) === item.id,
-              );
-              return (
-                <CollectionCard
-                  key={item.id}
-                  name={t(item.name)}
-                  color={item.color}
-                  count={mailboxes.length}
-                  unit={t("个邮箱")}
-                  description={
-                    mailboxes.length
-                      ? t("{0} 个账号", mailboxes.length)
-                      : t("分类收纳，随时打开收件箱")
-                  }
-                  openLabel={t("打开文件夹 {0}", t(item.name))}
-                  editLabel={t("编辑文件夹 {0}", t(item.name))}
-                  onEdit={item.id ? () => setEditor(item) : undefined}
-                  onOpen={() => {
-                    setActive(item.id);
-                    setSelected([]);
-                  }}
-                  preview={
-                    mailboxes.length ? (
-                      <>
-                        {mailboxes.slice(0, 2).map((mailbox) => (
-                          <MailAvatar
-                            key={mailbox.id}
-                            address={mailbox.address}
-                            image={mailbox.imageDataUrl}
-                            size="sm"
-                          />
-                        ))}
-                        <span className="collection-card-preview-label">
-                          {mailboxes[0].address}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="collection-card-preview-label">
-                        {t("空文件夹 · 打开后添加邮箱")}
-                      </span>
-                    )
-                  }
-                />
-              );
-            })}
+          {visibleFolders.length === 0 && (
+            <div className="col-span-full py-16 text-center text-muted">
+              <FolderOpen className="mx-auto mb-3 size-10" strokeWidth={1} />
+              <p>{t("没有匹配的邮箱。")}</p>
+            </div>
+          )}
+          {visibleFolders.map((item) => {
+            const mailboxes = groups.get(item.id) ?? [];
+            return (
+              <CollectionCard
+                key={item.id}
+                name={t(item.name)}
+                color={item.color}
+                count={mailboxes.length}
+                unit={t("个邮箱")}
+                description={
+                  mailboxes.length
+                    ? t("{0} 个账号", mailboxes.length)
+                    : t("分类收纳，随时打开收件箱")
+                }
+                openLabel={t("打开文件夹 {0}", t(item.name))}
+                editLabel={t("编辑文件夹 {0}", t(item.name))}
+                onEdit={item.id && !busy ? () => setEditor(item) : undefined}
+                onOpen={() => {
+                  setActive(item.id);
+                }}
+                preview={
+                  mailboxes.length ? (
+                    <>
+                      {mailboxes.slice(0, 2).map((mailbox) => (
+                        <MailAvatar
+                          key={mailbox.id}
+                          address={mailbox.address}
+                          image={mailbox.imageDataUrl}
+                          size="sm"
+                        />
+                      ))}
+                      <span className="collection-card-preview-label">{mailboxes[0].address}</span>
+                    </>
+                  ) : (
+                    <span className="collection-card-preview-label">
+                      {t("空文件夹 · 打开后添加邮箱")}
+                    </span>
+                  )
+                }
+              />
+            );
+          })}
         </div>
       ) : (
         <>
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-meta">
-              <input
-                type="checkbox"
-                checked={displayed.length > 0 && selectedIds.length === displayed.length}
-                disabled={busy || !displayed.length}
-                onChange={(event) =>
-                  setSelected(event.target.checked ? displayed.map((item) => item.id) : [])
-                }
-              />
-              {t("全选")}
-            </label>
-            {selectedIds.length > 0 && (
-              <div className="w-52">
-                <Select
-                  aria-label={t("移动到文件夹")}
-                  value=""
-                  placeholder={t("移动到文件夹")}
-                  disabled={busy}
-                  onValueChange={(value) => void move(value === "__ungrouped" ? "" : value)}
-                  options={allFolders
-                    .filter((item) => item.id !== active)
-                    .map((item) => ({ value: item.id || "__ungrouped", label: t(item.name) }))}
-                />
-              </div>
-            )}
+          <FolderListToolbar
+            destinations={allFolders.filter((item) => item.id !== active)}
+            moveLabel={t("移动到文件夹")}
+            busy={busy}
+            matchCount={displayed.length}
+            pickedCount={selection.ids.length}
+            hiddenCount={selection.hiddenCount}
+            all={selection.all}
+            mixed={selection.mixed}
+            allShown={selection.allShown}
+            someShown={selection.someShown}
+            reviewing={selection.reviewing}
+            selectMatches={selection.selectMatches}
+            selectPage={selection.selectPage}
+            toggleReview={selection.toggleReview}
+            clear={selection.clear}
+            move={(target) => move(target, selection.ids, selection.clear)}
+          >
             <Button
               className="ml-auto"
               variant="ghost"
               size="sm"
-              onClick={() => state.openComposer("mail", null, { folderId: active ?? "" })}
+              onClick={() => openComposer("mail", null, { folderId: active ?? "" })}
             >
               <Mail className="size-4" />
               {t("添加邮箱")}
             </Button>
-          </div>
+          </FolderListToolbar>
           <div className="divide-y divide-line border-y border-line">
-            {displayed.map((mailbox) => (
+            {selection.shown.map((mailbox) => (
               <div
                 key={mailbox.id}
                 data-mailbox-id={mailbox.id}
@@ -236,19 +206,14 @@ export function MailWorkspace() {
                 <input
                   type="checkbox"
                   aria-label={t("选择邮箱 {0}", mailbox.address)}
-                  checked={selectedIds.includes(mailbox.id)}
+                  checked={selection.picked.has(mailbox.id)}
                   disabled={busy}
-                  onChange={(event) =>
-                    setSelected(
-                      event.target.checked
-                        ? [...selectedIds, mailbox.id]
-                        : selectedIds.filter((id) => id !== mailbox.id),
-                    )
-                  }
+                  onChange={(event) => selection.selectRow(mailbox.id, event.target.checked)}
                 />
                 <button
                   title={t("邮箱头像与分组")}
                   aria-label={t("编辑 {0} 的头像与分组", mailbox.address)}
+                  disabled={busy}
                   onClick={() => setAppearance(mailbox.id)}
                 >
                   <MailAvatar address={mailbox.address} image={mailbox.imageDataUrl} />
@@ -256,7 +221,7 @@ export function MailWorkspace() {
                 <button
                   className="min-w-0 flex-1 text-left"
                   onClick={() => void openReader(mailbox.id)}
-                  disabled={mailbox.kind !== "mailbox" || mailbox.demo}
+                  disabled={busy || mailbox.kind !== "mailbox" || mailbox.demo}
                 >
                   <span className="block truncate font-medium">{mailbox.address}</span>
                   <span className="mt-1 block truncate text-meta text-muted">
@@ -270,6 +235,7 @@ export function MailWorkspace() {
                   size="icon-sm"
                   title={t("邮箱详情与连接设置")}
                   aria-label={t("邮箱详情与连接设置")}
+                  disabled={busy}
                   onClick={(event) => openFromEvent(event, "mail", mailbox.id)}
                 >
                   <Settings2 className="size-4" />
@@ -277,12 +243,18 @@ export function MailWorkspace() {
               </div>
             ))}
           </div>
-          {displayed.length === 0 && (
+          {selection.visibleCount === 0 && (
             <div className="py-16 text-center text-muted">
               <FolderOpen className="mx-auto mb-3 size-10" strokeWidth={1} />
               <p>{t("没有匹配的邮箱。")}</p>
             </div>
           )}
+          <FolderListPages
+            page={selection.page}
+            pageCount={selection.pageCount}
+            busy={busy}
+            setPage={selection.setPage}
+          />
         </>
       )}
       {editor && (
@@ -292,14 +264,14 @@ export function MailWorkspace() {
           close={() => {
             setEditor(null);
             if (active && !useAppStore.getState().mailFolders?.some((item) => item.id === active))
-              setActive(null);
+              if (!busy) setActive(null);
           }}
         />
       )}
       {reader && <MailReader mailboxId={reader} close={() => setReader(null)} />}
-      {appearance && state.mailboxes.find((item) => item.id === appearance) && (
+      {appearance && mailboxes.find((item) => item.id === appearance) && (
         <MailAppearanceEditor
-          mailbox={state.mailboxes.find((item) => item.id === appearance)!}
+          mailbox={mailboxes.find((item) => item.id === appearance)!}
           close={() => setAppearance(null)}
         />
       )}

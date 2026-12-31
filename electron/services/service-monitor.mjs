@@ -3,7 +3,7 @@
  *
  * 脚本里没有任何用户输入，只读 `ss` / `netstat` 与 `docker ps / inspect / stats`，不会改动主机。
  * 远端的输出一律当作不可信数据：控制字符过滤、长度与数量限制，解析不了的行直接丢弃。
- * 没装 Docker、没有权限或命令失败都不算错误，只在结果里写明原因，指标采集不受影响。
+ * Docker 不可用时记录原因。监听端口或容器详情采集失败时沿用上次扫描，主机指标照常刷新。
  */
 
 export const SERVICES_TIMEOUT = 25_000;
@@ -14,25 +14,50 @@ const MAX_CONTAINER_PORTS = 40;
 /** 一次往返取回端口与容器信息。分段标记之间的内容各自解析。 */
 export const SERVICES_SCRIPT = `
 set +e
+emit_rows() {
+  printf '%s\\n' "$1" | sed 's/^/|/' || exit 1
+}
+
 echo '##ss'
-if command -v ss >/dev/null 2>&1; then
-  ss -H -tulnp 2>/dev/null || ss -H -tuln 2>/dev/null
-elif command -v netstat >/dev/null 2>&1; then
-  netstat -tulnp 2>/dev/null | tail -n +3 || netstat -tuln 2>/dev/null | tail -n +3
+if command -v ss >/dev/null 2>&1 &&
+  { listeners=$(ss -H -tulnp 2>/dev/null) || listeners=$(ss -H -tuln 2>/dev/null); }; then
+  emit_rows "$listeners"
+elif command -v netstat >/dev/null 2>&1 &&
+  { listeners=$(netstat -tulnp 2>/dev/null) || listeners=$(netstat -tuln 2>/dev/null); }; then
+  emit_rows "$listeners"
+else
+  echo '##sserror'
+  exit 1
 fi
+
 echo '##docker'
 if command -v docker >/dev/null 2>&1; then
-  out=$(docker ps -a --no-trunc --format '{{json .}}' 2>&1)
-  if [ $? -ne 0 ]; then
-    echo '##dockererror'
-    printf '%s\\n' "$out" | head -c 300
-  else
-    printf '%s\\n' "$out"
-    ids=$(docker ps -aq --no-trunc 2>/dev/null)
+  if containers=$(docker ps -a --no-trunc --format '{{json .}}' 2>&1); then
+    emit_rows "$containers"
     echo '##inspect'
-    [ -n "$ids" ] && docker inspect --format '{{.Id}}|{{.RestartCount}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.State.ExitCode}}|{{.State.OOMKilled}}|{{.State.StartedAt}}' $ids 2>/dev/null
+    if ! ids=$(docker ps -aq --no-trunc 2>/dev/null); then
+      echo '##inspecterror'
+      exit 1
+    fi
+    if [ -n "$ids" ]; then
+      if ! inspect=$(docker inspect --format '{{.Id}}|{{.RestartCount}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.State.ExitCode}}|{{.State.OOMKilled}}|{{.State.StartedAt}}' $ids 2>/dev/null); then
+        echo '##inspecterror'
+        exit 1
+      fi
+      emit_rows "$inspect"
+    fi
     echo '##stats'
-    docker stats --no-stream --no-trunc --format '{{json .}}' 2>/dev/null
+    if ! stats=$(docker stats --no-stream --no-trunc --format '{{json .}}' 2>/dev/null); then
+      echo '##statserror'
+      exit 1
+    fi
+    emit_rows "$stats"
+  else
+    echo '##dockererror'
+    case "$containers" in
+      *'permission denied'*) echo '|permission denied' ;;
+      *'Cannot connect'*|*'cannot connect'*|*'Is the docker daemon running'*|*'is the docker daemon running'*) echo '|cannot connect' ;;
+    esac
   fi
 else
   echo '##nodocker'
@@ -266,10 +291,51 @@ export function containerIssues(scan) {
   return issues;
 }
 
-/** 解析 SERVICES_SCRIPT 的输出。 */
+/** 端口与容器的部分输出也可单独解析。 */
 /** @param {unknown} text @param {string} [at] @returns {import("../../src/lib/server-services").ServerServices} */
 export function parseServices(text, at = new Date().toISOString()) {
-  const part = sections(text);
+  return parseServiceSections(sections(text), at);
+}
+
+/** SSH 只以完整扫描替换上一份结果，空列表仍是有效状态。 */
+/** @param {string} text */
+export function parseCompleteServiceScan(text) {
+  const incomplete = new Error("SSH 端口与容器采集输出不完整");
+  /** @type {Record<string, string[]>} */
+  const part = {};
+  const markers = [];
+  let section;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    // 远端命令的每行内容都有前缀，只有脚本自身的标记能分段。
+    if (line.startsWith("|")) {
+      if (!section || section === "end" || section === "nodocker") throw incomplete;
+      part[section].push(line.slice(1));
+      continue;
+    }
+    const marker = /^##([a-z]+)$/.exec(line)?.[1];
+    if (!marker || Object.hasOwn(part, marker)) throw incomplete;
+    section = marker;
+    markers.push(section);
+    part[section] = [];
+  }
+
+  const sequence = markers.join(" ");
+  if (sequence === "ss sserror") throw new Error("无法读取监听端口");
+  if (sequence === "ss docker inspect inspecterror") throw new Error("无法读取 Docker 容器详情");
+  if (sequence === "ss docker inspect stats statserror")
+    throw new Error("无法读取 Docker 资源用量");
+  if (
+    sequence !== "ss docker nodocker end" &&
+    sequence !== "ss docker dockererror end" &&
+    sequence !== "ss docker inspect stats end"
+  )
+    throw incomplete;
+  return parseServiceSections(part, new Date().toISOString());
+}
+
+/** @param {Record<string, string[]>} part @param {string} at @returns {import("../../src/lib/server-services").ServerServices} */
+function parseServiceSections(part, at) {
   const result = {
     collectedAt: at,
     ports: parseListeningPorts(part.ss ?? []),

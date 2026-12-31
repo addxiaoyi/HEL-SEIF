@@ -11,7 +11,7 @@ import {
   Sun,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "./ui/button";
 import { CalendarExport, DesktopSettings } from "./operations-panel";
@@ -74,6 +74,10 @@ export function Appearance() {
   };
   const language = useSettings((s) => s.language);
   const setLanguage = useSettings((s) => s.setLanguage);
+  const quickStartHidden = useSettings((s) => s.quickStartHidden);
+  const setQuickStartHidden = useSettings((s) => s.setQuickStartHidden);
+  const quickStartLabelId = useId();
+  const quickStartHintId = `${quickStartLabelId}-hint`;
   const theme = useSettings((s) => s.theme);
   const resolved = useSettings((s) => s.resolved);
   const setTheme = useSettings((s) => s.setTheme);
@@ -93,6 +97,24 @@ export function Appearance() {
           ]}
         />
       </Row>
+      <label className="flex items-center gap-4 border-b border-line py-3">
+        <span className="min-w-0 flex-1">
+          <span id={quickStartLabelId} className="block text-meta font-medium">
+            {t("在首页显示未完成的快速开始清单")}
+          </span>
+          <span id={quickStartHintId} className="mt-0.5 block text-2xs leading-relaxed text-subtle">
+            {t("全部完成后，清单会自动隐藏。")}
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          className="shrink-0"
+          aria-labelledby={quickStartLabelId}
+          aria-describedby={quickStartHintId}
+          checked={!quickStartHidden}
+          onChange={(event) => setQuickStartHidden(!event.currentTarget.checked)}
+        />
+      </label>
       <div className="border-b border-line py-3">
         <div className="text-meta font-medium">{t("界面大小")}</div>
         <p className="mt-1 text-2xs leading-relaxed text-muted">
@@ -477,7 +499,9 @@ export function DataSection() {
         <Row
           label={t(info.web ? "服务器资料目录" : "数据目录")}
           hint={
-            info.web ? t("{0}（Docker 部署时是挂载的 ./helself-data）", info.userData) : info.userData
+            info.web
+              ? t("{0}（Docker 部署时是挂载的 ./helself-data）", info.userData)
+              : info.userData
           }
         >
           {bridge && (

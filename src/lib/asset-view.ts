@@ -1,5 +1,13 @@
 import { hasServerMetrics, hasServerObservation } from "./server-observation.mjs";
-import type { AssetKind, Billing, Snapshot, Status, ViewId } from "./types.ts";
+import type {
+  AssetKind,
+  AssetType,
+  Billing,
+  ServiceAsset,
+  Snapshot,
+  Status,
+  ViewId,
+} from "./types.ts";
 import type { IntegrationRef } from "./integrations.ts";
 import { refKey, type AssetRef } from "./operations.ts";
 
@@ -31,6 +39,7 @@ export interface AssetRow extends AssetRef {
   secretKind?: string;
   lastRotated?: string;
   serviceCategory?: string;
+  serviceTypeId?: string;
   serviceTypeName?: string;
   url?: string;
   search: string;
@@ -55,7 +64,45 @@ export const GRAPH_KINDS: AssetKind[] = [
   "secret",
 ];
 
+export function assetCollections(s: Snapshot) {
+  return {
+    servers: s.servers,
+    domains: s.domains,
+    certs: s.certs,
+    mailboxes: s.mailboxes,
+    aiAssets: s.aiAssets,
+    secrets: s.secrets,
+    services: s.services,
+    assetTypes: s.assetTypes,
+  };
+}
+
+function serviceDetail(service: ServiceAsset): string {
+  return `${service.provider} · ${service.url || service.category}`;
+}
+
+export function serviceSearchText(service: ServiceAsset, typeName?: string): string {
+  return [
+    service.name,
+    serviceDetail(service),
+    (service.tags ?? []).join(" "),
+    service.category,
+    typeName,
+    Object.values(service.fields ?? {}).join(" "),
+  ]
+    .join(" ")
+    .toLocaleLowerCase();
+}
+
+export function activeServiceType(
+  types: AssetType[] | undefined,
+  savedId: string,
+): string | undefined {
+  return savedId !== "all" && types?.some((type) => type.id === savedId) ? savedId : undefined;
+}
+
 export function assetRows(s: Snapshot): AssetRow[] {
+  const assetTypeNames = new Map((s.assetTypes ?? []).map((type) => [type.id, type.name]));
   const row = (
     kind: AssetKind,
     item: { id: string; tags: string[]; status: Status },
@@ -69,8 +116,8 @@ export function assetRows(s: Snapshot): AssetRow[] {
     detail,
     tags: item.tags ?? [],
     status: item.status,
-    search: `${name} ${detail} ${(item.tags ?? []).join(" ")}`.toLocaleLowerCase(),
     ...extra,
+    search: extra.search ?? `${name} ${detail} ${(item.tags ?? []).join(" ")}`.toLocaleLowerCase(),
   });
   return [
     ...s.servers.map((x) =>
@@ -123,19 +170,20 @@ export function assetRows(s: Snapshot): AssetRow[] {
     ...s.secrets.map((x) =>
       row("secret", x, x.name, x.kind, { secretKind: x.kind, lastRotated: x.lastRotated }),
     ),
-    ...(s.services ?? []).map((x) =>
-      row("service", x, x.name, `${x.provider} · ${x.url || x.category}`, {
-        expires: x.expiresAt,
-        billing: x.billing,
-        provider: x.provider,
-        serviceCategory: x.category,
-        serviceTypeName: x.typeId
-          ? s.assetTypes?.find((type) => type.id === x.typeId)?.name
-          : undefined,
-        url: x.url,
-        integration: x.integration,
-      }),
-    ),
+    ...(s.services ?? []).map((service) => {
+      const typeName = service.typeId ? assetTypeNames.get(service.typeId) : undefined;
+      return row("service", service, service.name, serviceDetail(service), {
+        expires: service.expiresAt,
+        billing: service.billing,
+        provider: service.provider,
+        serviceCategory: service.category,
+        serviceTypeId: service.typeId,
+        serviceTypeName: typeName,
+        url: service.url,
+        integration: service.integration,
+        search: serviceSearchText(service, typeName),
+      });
+    }),
   ];
 }
 
@@ -145,12 +193,15 @@ export function filterAssetRows(
   query: string,
   attention: boolean,
   tags: string[],
+  serviceTypeId?: string,
 ): AssetRow[] {
   const kind = VIEW_ASSET_KIND[view];
+  const activeType = view === "services" ? serviceTypeId : undefined;
   const text = query.trim().toLocaleLowerCase();
   return rows.filter(
     (row) =>
       (!kind || kind === row.kind) &&
+      (!activeType || row.serviceTypeId === activeType) &&
       (!attention || (!row.pending && row.status !== "online")) &&
       tags.every((tag) => row.tags.includes(tag)) &&
       (!text || row.search.includes(text)),

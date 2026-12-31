@@ -5,14 +5,17 @@ import { useAppStore } from "@/lib/store";
 import { useLocalDay } from "@/lib/use-local-day";
 import { formatMoney, formatBilling } from "@/lib/billing";
 import { t, intlLocale } from "@/lib/i18n";
-import { forecast, recordedSpending, type CostSnapshot } from "@/lib/forecast";
+import { forecastByCurrency, recordedSpending, type CostSnapshot } from "@/lib/forecast";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import type { BillingCurrency } from "@/lib/types";
-import type { RenewalKind } from "../../electron/services/renewals.mjs";
+import type { RenewableAsset, RenewalKind } from "../../electron/services/renewals.mjs";
 import { openFromEvent } from "@/lib/open-asset";
 import { toast } from "sonner";
 import "./insights.css";
+
+const SUBSCRIPTION_PREVIEW_COUNT = 3;
+const SUBSCRIPTION_FILTERS = ["all", "undated"] as const;
 
 export function ForecastPanel({
   snapshot,
@@ -27,17 +30,13 @@ export function ForecastPanel({
   const today = useLocalDay();
   const [choice, choose] = useState<BillingCurrency>();
   const budgets = useSettings((s) => s.annualBudgets);
-  const forecasts = useMemo(
-    () => ({ CNY: forecast(snapshot, today, "CNY"), USD: forecast(snapshot, today, "USD") }),
-    [snapshot, today],
-  );
+  const forecasts = useMemo(() => forecastByCurrency(snapshot, today), [snapshot, today]);
   const currency =
     choice ??
     (!forecasts.CNY.subscriptions.length && forecasts.USD.subscriptions.length ? "USD" : "CNY");
   const { plan, subscriptions, annual, undated } = forecasts[currency];
   const [month, setMonth] = useState("");
   const [editing, edit] = useState(false);
-  const [more, setMore] = useState(false);
   const activity = useAppStore((s) => s.activity);
   const history = useMemo(
     () => recordedSpending(activity, today, currency),
@@ -76,7 +75,6 @@ export function ForecastPanel({
                 choose(c);
                 setMonth("");
                 edit(false);
-                setMore(false);
               }}
             >
               {c}
@@ -189,7 +187,7 @@ export function ForecastPanel({
             </>
           )}
           <p className="insight-caption">
-            {t("共 {0} 项订阅，{1} 项缺少日期", subscriptions.length, undated)}
+            {t("共 {0} 项订阅，{1} 项缺少日期", subscriptions.length, undated.length)}
           </p>
           {compact && (
             <button
@@ -228,33 +226,96 @@ export function ForecastPanel({
               <span>{x.date.slice(5)}</span>
               <strong>{x.name}</strong>
               {x.projected && <small>{t("按周期推算")}</small>}
-              <span>{money(x.billing!.amount)}</span>
+              <span>{money(x.billing.amount)}</span>
             </button>
           ))}
         </div>
       )}
       {!compact && subscriptions.length > 0 && (
-        <div className="insight-list">
-          <h3>{t("订阅分析 · 按年化支出排序")}</h3>
-          {subscriptions.slice(0, more ? undefined : 3).map((x) => (
-            <button key={x.kind + x.id} onClick={(e) => open(e, x)}>
-              <strong>{x.name}</strong>
-              <span>{formatBilling(x.billing)}</span>
-              <span>{money(x.annual)}</span>
-              <small>{annual ? Math.round((x.annual / annual) * 100) : 0}%</small>
-            </button>
-          ))}
-          {subscriptions.length > 3 && (
-            <button onClick={() => setMore(!more)} aria-expanded={more}>
-              {more ? t("收起") : t("查看全部")}
-              <ChevronDown className="size-4" />
-            </button>
-          )}
-        </div>
+        <SubscriptionList
+          key={currency}
+          subscriptions={subscriptions}
+          undated={undated}
+          annual={annual}
+          currency={currency}
+          onOpen={open}
+        />
       )}
       <p className="insight-note">
         {t("按当前月付和年付折算，预算保存在本机。预测仅含有日期的周期费用，未确认实际扣款。")}
       </p>
     </section>
+  );
+}
+
+type RankedSubscription = RenewableAsset & {
+  billing: NonNullable<RenewableAsset["billing"]>;
+  annual: number;
+};
+
+function SubscriptionList({
+  subscriptions,
+  undated,
+  annual,
+  currency,
+  onOpen,
+}: {
+  subscriptions: RankedSubscription[];
+  undated: RankedSubscription[];
+  annual: number;
+  currency: BillingCurrency;
+  onOpen: (event: React.MouseEvent<HTMLButtonElement>, item: RankedSubscription) => void;
+}) {
+  const [filter, setFilter] = useState<(typeof SUBSCRIPTION_FILTERS)[number]>("all");
+  const [showAll, setShowAll] = useState(false);
+  const visible = filter === "undated" ? undated : subscriptions;
+  return (
+    <div className="forecast-subscriptions insight-list">
+      <div className="insight-head">
+        <h3>{t("订阅分析 · 按年化支出排序")}</h3>
+        {(undated.length > 0 || filter === "undated") && (
+          <div className="segmented" role="group" aria-label={t("订阅筛选")}>
+            {SUBSCRIPTION_FILTERS.map((choice) => (
+              <button
+                type="button"
+                className="segmented-item"
+                key={choice}
+                aria-pressed={filter === choice}
+                onClick={() => {
+                  setFilter(choice);
+                  setShowAll(false);
+                }}
+              >
+                {choice === "all" ? t("全部订阅") : t("缺少日期 ({0})", undated.length)}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {visible.length === 0 && (
+        <p className="insight-caption px-1 py-3">{t("所有订阅均已记录续费日期。")}</p>
+      )}
+      {visible.slice(0, showAll ? undefined : SUBSCRIPTION_PREVIEW_COUNT).map((item) => (
+        <button
+          type="button"
+          key={JSON.stringify([item.kind, item.id])}
+          onClick={(event) => onOpen(event, item)}
+        >
+          <strong>
+            {item.name}
+            {!item.date && <small>{t("缺少到期日")}</small>}
+          </strong>
+          <span>{formatBilling(item.billing)}</span>
+          <span>{formatMoney(item.annual, currency)}</span>
+          <small>{annual ? Math.round((item.annual / annual) * 100) : 0}%</small>
+        </button>
+      ))}
+      {visible.length > SUBSCRIPTION_PREVIEW_COUNT && (
+        <button type="button" onClick={() => setShowAll(!showAll)} aria-expanded={showAll}>
+          {showAll ? t("收起") : t("查看全部")}
+          <ChevronDown className="size-4" />
+        </button>
+      )}
+    </div>
   );
 }

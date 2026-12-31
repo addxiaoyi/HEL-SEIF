@@ -1,79 +1,118 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ExternalLink, KeyRound, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { desktop } from "@/lib/desktop";
-import { useAppStore } from "@/lib/store";
+import { type AppState, useAppStore } from "@/lib/store";
 import { useProfile } from "@/lib/profile";
 import { useVault } from "@/lib/vault-state";
-import { t } from "@/lib/i18n";
+import { getLocale, subscribeLocale, t } from "@/lib/i18n";
 import { Button } from "./ui/button";
 
-export function CaptureInbox() {
-  const [items, setItems] = useState<
-    Array<{
-      id: string;
-      title: string;
-      url: string;
-      hasCredential?: boolean;
-      username?: string;
-      source?: string;
-    }>
-  >([]);
+type CaptureItem = {
+  id: string;
+  title: string;
+  url: string;
+  hasCredential?: boolean;
+  username?: string;
+  source?: string;
+};
+
+function canShowCapture(state: AppState) {
+  return state.hydrated && !state.composerOpen && !state.settingsOpen && !state.expanded;
+}
+
+export const CaptureInbox = memo(function CaptureInbox() {
+  const [items, setItems] = useState<CaptureItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const operation = useRef(false);
   const generation = useRef(0);
+  const sourceRevision = useRef({ capture: 0, extension: 0 });
+  const refreshCapture = useRef<(() => void) | null>(null);
+  const refreshExtension = useRef<(() => void) | null>(null);
   const ready = useProfile((s) => s.profile?.ready);
-  const state = useAppStore();
+  const canShow = useAppStore(canShowCapture);
+  useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   useEffect(() => {
     const api = desktop();
     if (!api) return;
     let active = true;
-    let revision = 0;
+    const revisions = sourceRevision.current;
     const invalidate = () => {
       generation.current++;
     };
-    const refresh = () => {
-      const current = ++revision;
-      void Promise.all([api.capture.list(), api.extension.list()])
-        .then(([sites, accounts]) => {
-          if (active && current === revision) setItems([...accounts, ...sites]);
+    const refreshCaptures = () => {
+      const current = ++revisions.capture;
+      void api.capture
+        .list()
+        .then((sites) => {
+          if (active && current === revisions.capture)
+            setItems((list) => [...list.filter((entry) => entry.hasCredential), ...sites]);
         })
         .catch((error) => {
-          if (active) toast.error(String(error));
+          if (active && current === revisions.capture) toast.error(String(error));
         });
     };
-    const off = api.capture.onChanged(refresh);
-    const offExtension = api.extension.onChanged(refresh);
+    const refreshAccounts = () => {
+      const current = ++revisions.extension;
+      void api.extension
+        .list()
+        .then((accounts) => {
+          if (active && current === revisions.extension)
+            setItems((list) => [...accounts, ...list.filter((entry) => !entry.hasCredential)]);
+        })
+        .catch((error) => {
+          if (active && current === revisions.extension) toast.error(String(error));
+        });
+    };
+    const off = api.capture.onChanged(refreshCaptures);
+    const offExtension = api.extension.onChanged(refreshAccounts);
+    refreshCapture.current = refreshCaptures;
+    refreshExtension.current = refreshAccounts;
     const offVault = api.onVaultChanged(() => {
       invalidate();
       setItems((list) => list.filter((entry) => !entry.hasCredential));
-      refresh();
+      refreshAccounts();
     });
-    refresh();
+    refreshCaptures();
+    refreshAccounts();
     return () => {
       active = false;
       invalidate();
+      revisions.capture++;
+      revisions.extension++;
+      refreshCapture.current = null;
+      refreshExtension.current = null;
       off();
       offExtension();
       offVault();
     };
   }, []);
   const item = items[0];
-  if (
-    !item ||
-    !ready ||
-    !state.hydrated ||
-    state.composerOpen ||
-    state.settingsOpen ||
-    state.expanded
-  )
-    return null;
+  if (!item || !ready || !canShow) return null;
   async function dismiss() {
-    await (item.hasCredential ? desktop()?.extension : desktop()?.capture)?.discard(item.id);
-    setItems((list) => list.filter((entry) => entry.id !== item.id));
+    if (operation.current) return;
+    operation.current = true;
+    setBusy(true);
+    try {
+      await (item.hasCredential ? desktop()?.extension : desktop()?.capture)?.discard(item.id);
+      setItems((list) =>
+        list.filter((entry) => entry.hasCredential !== item.hasCredential || entry.id !== item.id),
+      );
+      if (item.hasCredential) refreshExtension.current?.();
+      else refreshCapture.current?.();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      operation.current = false;
+      setBusy(false);
+    }
   }
   async function accept() {
+    if (operation.current) return;
+    operation.current = true;
     setBusy(true);
     const current = generation.current;
+    const { openComposer } = useAppStore.getState();
     try {
       if (item.hasCredential) {
         const api = desktop()!;
@@ -85,7 +124,7 @@ export function CaptureInbox() {
           useAppStore.getState().composerOpen
         )
           return;
-        state.openComposer("secret", null, {
+        openComposer("secret", null, {
           kind: "password",
           name: captured.title,
           _url: captured.url,
@@ -93,14 +132,25 @@ export function CaptureInbox() {
           _password: captured.password,
           _captureId: captured.id,
         });
-        setItems((list) => list.filter((entry) => entry.id !== item.id));
-      } else {
-        state.openComposer("secret", null, { kind: "password", name: item.title, _url: item.url });
-        await dismiss();
+        setItems((list) =>
+          list.filter(
+            (entry) => entry.hasCredential !== item.hasCredential || entry.id !== item.id,
+          ),
+        );
+        refreshExtension.current?.();
+      } else if (useProfile.getState().profile?.ready && canShowCapture(useAppStore.getState())) {
+        const saved = useAppStore.getState().secrets.find((entry) => entry.id === item.id);
+        openComposer("secret", null, {
+          kind: saved?.kind === "account" ? "account" : "password",
+          name: saved?.name ?? item.title,
+          _url: item.url,
+          _siteCaptureId: item.id,
+        });
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("账号接收失败"));
     } finally {
+      operation.current = false;
       setBusy(false);
     }
   }
@@ -133,7 +183,7 @@ export function CaptureInbox() {
           title={t("忽略网站")}
           aria-label={t("忽略网站")}
           disabled={busy}
-          onClick={() => void dismiss().catch((e) => toast.error(String(e)))}
+          onClick={() => void dismiss()}
         >
           <X className="size-4" />
         </Button>
@@ -147,4 +197,4 @@ export function CaptureInbox() {
       </div>
     </aside>
   );
-}
+});

@@ -52,7 +52,10 @@ export function quickStartSteps(input: QuickStartInput): QuickStartStep[] {
       (item) => item.billing != null,
     ) ||
     input.aiAssets.some(
-      (item) => item.monthlyUsdKnown !== false && typeof item.monthlyUsd === "number" && item.monthlyUsd > 0,
+      (item) =>
+        item.monthlyUsdKnown !== false &&
+        typeof item.monthlyUsd === "number" &&
+        item.monthlyUsd > 0,
     );
   return [
     {
@@ -63,8 +66,8 @@ export function quickStartSteps(input: QuickStartInput): QuickStartStep[] {
     },
     {
       id: "billing",
-      title: "记录费用与续费日",
-      detail: "填写金额和到期日，续费日历会按月付、年付提醒你。",
+      title: "记录费用",
+      detail: "填写一次性或周期费用。为订阅补上到期日，即可在续费日历中查看。",
       done: billed,
     },
     {

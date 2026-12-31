@@ -1,0 +1,130 @@
+.saved-asset-views-popover {
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, var(--radix-popover-content-available-width));
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.875rem;
+  background: var(--color-card);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-float);
+}
+
+.saved-asset-views-heading,
+.saved-asset-view-form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+
+.saved-asset-views-heading {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.saved-asset-views-heading strong {
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.saved-asset-views-heading p,
+.saved-asset-views-empty {
+  color: var(--color-muted);
+  font-size: var(--text-meta);
+}
+
+.saved-asset-views-empty {
+  padding: 1rem 0.75rem;
+}
+
+.saved-asset-views-list {
+  min-height: 2.75rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: 0.375rem;
+  overscroll-behavior: contain;
+}
+
+.saved-asset-views-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.5rem;
+  padding-right: 0.25rem;
+}
+
+.saved-asset-views-list li:is(:hover, :focus-within, [data-active="true"]) {
+  background: var(--color-sidebar);
+}
+
+.saved-asset-view-apply {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  border-radius: inherit;
+  padding: 0.5rem;
+  text-align: left;
+}
+
+.saved-asset-view-apply span {
+  min-width: 0;
+}
+
+.saved-asset-view-apply strong,
+.saved-asset-view-apply small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-asset-view-apply strong {
+  font-size: var(--text-meta);
+  font-weight: 600;
+}
+
+.saved-asset-view-apply small {
+  color: var(--color-muted);
+  font-size: var(--text-2xs);
+}
+
+.saved-asset-view-apply svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--color-link);
+}
+
+.saved-asset-view-form {
+  border-top: 1px solid var(--color-line);
+  flex-wrap: wrap;
+}
+
+.saved-asset-view-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.saved-asset-view-error {
+  flex-basis: 100%;
+  color: var(--color-muted);
+  font-size: var(--text-meta);
+}
+
+@media (pointer: coarse) {
+  .saved-asset-views-popover button,
+  .saved-asset-views-popover input {
+    min-height: 2.75rem;
+  }
+
+  .saved-asset-views-popover button:has(> svg:only-child) {
+    min-width: 2.75rem;
+  }
+}

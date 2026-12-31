@@ -1,3 +1,5 @@
+type FlushOutcome = "saved" | "reloaded";
+
 interface SaveQueueOptions {
   write: (value: string) => Promise<void>;
   isConflict: (error: unknown) => boolean;
@@ -17,7 +19,7 @@ export function createWebSaveQueue({
   let saved: string | null = null;
   let pending: string | null = null;
   let active: string | null = null;
-  let writing: Promise<void> | null = null;
+  let writing: Promise<FlushOutcome> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let needsReload = false;
 
@@ -26,10 +28,11 @@ export function createWebSaveQueue({
     timer = null;
   }
 
-  async function drain() {
+  async function drain(): Promise<FlushOutcome> {
     if (needsReload) {
       await recover();
       needsReload = false;
+      return "reloaded";
     }
     while (pending !== null) {
       const value = pending;
@@ -45,20 +48,23 @@ export function createWebSaveQueue({
           needsReload = true;
           await recover();
           needsReload = false;
-          return;
+          return "reloaded";
         }
+        // A lost response can leave the server ahead of the last acknowledged snapshot.
+        saved = null;
         pending ??= value;
         throw error;
       } finally {
         active = null;
       }
     }
+    return "saved";
   }
 
-  function flush(): Promise<void> {
+  function flush(): Promise<FlushOutcome> {
     cancelTimer();
     if (writing) return writing;
-    if (pending === null && !needsReload) return Promise.resolve();
+    if (pending === null && !needsReload) return Promise.resolve("saved");
     writing = Promise.resolve()
       .then(drain)
       .finally(() => {
@@ -73,8 +79,8 @@ export function createWebSaveQueue({
 
   return {
     enqueue(value: string) {
-      if (needsReload) return;
       cancelTimer();
+      if (needsReload) return;
       // 改完又撤回原值时取消尚未发送的保存；请求已发出则排队写回原值。
       pending = value === saved && !writing ? null : value;
       if (pending !== null) timer = setTimeout(retry, delay);

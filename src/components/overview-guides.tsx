@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, CalendarDays, Check } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Check, Lightbulb } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { dueAgenda } from "@/lib/due-agenda";
 import { useLocalDay } from "@/lib/use-local-day";
@@ -37,15 +37,19 @@ export function QuickStart() {
   );
   const documentCount = useDocuments((s) => (s.loaded ? s.list.length : null));
   useEffect(() => {
-    if (!hidden)
+    if (hydrated && !hidden)
       void useDocuments
         .getState()
         .load()
-        .catch(() => {});
-  }, [hidden]);
-  const steps = useMemo(() => quickStartSteps({ ...data, documentCount }), [data, documentCount]);
+        .catch((error: unknown) => console.warn("[quick-start] Could not load documents", error));
+  }, [hydrated, hidden]);
+  const steps = useMemo(
+    () => (hydrated && !hidden ? quickStartSteps({ ...data, documentCount }) : []),
+    [data, documentCount, hydrated, hidden],
+  );
   const done = steps.filter((step) => step.done).length;
-  if (!hydrated || hidden || done === steps.length) return null;
+  const nextStep = steps.find((step) => !step.done);
+  if (!nextStep) return null;
 
   const run = (id: QuickStartStepId) => {
     const state = useAppStore.getState();
@@ -83,6 +87,27 @@ export function QuickStart() {
         >
           <span style={{ width: `${(done / steps.length) * 100}%` }} />
         </div>
+        <button
+          type="button"
+          className="mb-3 flex min-h-11 w-full items-center gap-3 rounded-xl border border-line-strong bg-surface px-3 py-2 text-left hover:border-ink hover:bg-card"
+          onClick={() => run(nextStep.id)}
+        >
+          <span
+            className="grid size-7 shrink-0 place-items-center rounded-lg bg-warn/15 text-warn"
+            aria-hidden="true"
+          >
+            <Lightbulb className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-2xs uppercase tracking-wide text-muted">
+              {t("下一步建议")}
+            </span>
+            <span className="mt-0.5 block text-meta font-semibold text-ink">
+              {t(nextStep.title)}
+            </span>
+          </span>
+          <ArrowUpRight className="size-4 shrink-0 text-muted" aria-hidden="true" />
+        </button>
         <ol className="quick-start-steps">
           {steps.map((step, index) => (
             <li key={step.id}>

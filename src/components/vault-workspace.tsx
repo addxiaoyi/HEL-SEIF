@@ -1,6 +1,6 @@
 import { isWeb } from "@/lib/web";
 import { vaultApi } from "@/lib/vault-api";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowLeft,
@@ -21,21 +21,22 @@ import { toast } from "sonner";
 import { useAppStore } from "@/lib/store";
 import { t } from "@/lib/i18n";
 import { cn, uid } from "@/lib/utils";
+import { EMPTY_FOLDER, useFolderMatches } from "@/lib/use-folder-matches";
 import {
   deleteSecretFolder,
-  moveSecrets,
   normalizeSecretFolders,
-  secretFolderId,
   type SecretFolder,
 } from "@/lib/secret-folders";
-import { matchesTags } from "@/lib/tags";
 import type { Secret } from "@/lib/types";
 import { Button } from "./ui/button";
-import { Field, Input, Select } from "./ui/input";
+import { Field, Input } from "./ui/input";
 import { openFromEvent } from "@/lib/open-asset";
 import { CollectionCard } from "./ui/collection-card";
 import { BrowserPasswordTransfer } from "./browser-password-transfer";
 import { useVault } from "@/lib/vault-state";
+import { FolderListPages, FolderListToolbar } from "./folder-list-controls";
+import { useFolderSelection } from "@/lib/use-folder-selection";
+import { useFolderMove } from "@/lib/use-folder-move";
 
 const KIND_LABEL: Record<Secret["kind"], string> = {
   account: "账号密码",
@@ -45,56 +46,47 @@ const KIND_LABEL: Record<Secret["kind"], string> = {
   token: "Token",
 };
 
+function secretSearch({ name, kind, hint }: Secret) {
+  return `${name} ${kind} ${hint}`;
+}
+
 /**
  * 密钥分组工作台（0.10.0）：密钥数量增长后按分组收纳，结构对齐邮箱收纳
  * 文件夹——分组网格进入、组内行列表、批量移动、重命名与颜色编辑。
  * 只在卡片布局启用；表格与关系图布局保持原有平铺行为。
  */
 export function VaultWorkspace() {
-  const state = useAppStore();
+  const secrets = useAppStore((state) => state.secrets);
+  const secretFolders = useAppStore((state) => state.secretFolders);
+  const globalQuery = useAppStore((state) => state.query);
+  const tagFilter = useAppStore((state) => state.tagFilter);
+  const filter = useAppStore((state) => state.filter);
+  const openComposer = useAppStore((state) => state.openComposer);
   const unlocked = useVault((s) => s.unlocked);
   const requireVault = useVault((s) => s.require);
-  const folders = normalizeSecretFolders(state.secretFolders);
+  const folders = useMemo(() => normalizeSecretFolders(secretFolders), [secretFolders]);
   const [active, setActive] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string[]>([]);
   const [editor, setEditor] = useState<SecretFolder | "new" | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, move } = useFolderMove("secret", active);
   const [transferOpen, setTransferOpen] = useState(false);
-  const query = state.query.trim().toLocaleLowerCase();
-  const matching = state.secrets.filter(
-    (secret) =>
-      `${secret.name} ${secret.kind} ${secret.hint} ${secret.tags.join(" ")} ${t(
-        folders.find((item) => item.id === secretFolderId(secret, folders))?.name ?? "未分组",
-      )}`
-        .toLocaleLowerCase()
-        .includes(query) &&
-      matchesTags(secret, state.tagFilter) &&
-      (state.filter !== "attention" || secret.status !== "online"),
+  const { groups, count, allFolders, visibleFolders, members } = useFolderMatches(
+    secrets,
+    folders,
+    globalQuery,
+    tagFilter,
+    filter,
+    secretSearch,
   );
-  const allFolders = [...folders, { id: "", name: t("未分组"), color: "amber" as const }];
   const folder = allFolders.find((item) => item.id === active);
-  const displayed = matching.filter((secret) => secretFolderId(secret, folders) === active);
-  const selectedIds = selected.filter((id) => displayed.some((secret) => secret.id === id));
+  const displayed = active === null ? EMPTY_FOLDER : (groups.get(active) ?? EMPTY_FOLDER);
+  const selection = useFolderSelection(
+    active,
+    active === null ? EMPTY_FOLDER : (members.get(active) ?? EMPTY_FOLDER),
+    displayed,
+    JSON.stringify([globalQuery, tagFilter, filter]),
+    busy,
+  );
 
-  async function move(target: string) {
-    setBusy(true);
-    try {
-      await useAppStore.setState((latest) => ({
-        secrets: moveSecrets(
-          latest.secrets,
-          selectedIds,
-          target,
-          normalizeSecretFolders(latest.secretFolders),
-        ),
-      }));
-      setSelected([]);
-      toast.success(t("密钥已移动"));
-    } catch (error) {
-      toast.error(String(error));
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <section className="p-4" aria-label={t("密钥分组")}>
       {vaultApi() && (
@@ -144,9 +136,9 @@ export function VaultWorkspace() {
               size="icon-sm"
               title={t("返回分组")}
               aria-label={t("返回分组")}
+              disabled={busy}
               onClick={() => {
                 setActive(null);
-                setSelected([]);
               }}
             >
               <ArrowLeft className="size-4" />
@@ -156,12 +148,17 @@ export function VaultWorkspace() {
             {active === null ? t("密钥分组") : t(folder?.name ?? "未分组")}
           </h2>
           <span className="text-meta text-muted">
-            {t("{0} 项资料", active === null ? matching.length : displayed.length)}
+            {t("{0} 项资料", active === null ? count : selection.visibleCount)}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!isWeb() && (
-            <Button variant="outline" size="sm" onClick={() => setTransferOpen(true)}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => setTransferOpen(true)}
+            >
               <ArrowDownUp className="size-4" />
               {t("浏览器密码")}
             </Button>
@@ -169,8 +166,9 @@ export function VaultWorkspace() {
           <Button
             variant="outline"
             size="sm"
+            disabled={busy}
             onClick={() =>
-              state.openComposer("secret", null, { kind: "account", folderId: active ?? "" })
+              openComposer("secret", null, { kind: "account", folderId: active ?? "" })
             }
           >
             <UserRound className="size-4" />
@@ -182,12 +180,13 @@ export function VaultWorkspace() {
               size="icon-sm"
               aria-label={t("编辑分组")}
               title={t("编辑分组")}
+              disabled={busy}
               onClick={() => setEditor(folder)}
             >
               <Pencil className="size-4" />
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => setEditor("new")}>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setEditor("new")}>
             <FolderPlus className="size-4" />
             {t("新建分组")}
           </Button>
@@ -195,107 +194,86 @@ export function VaultWorkspace() {
       </div>
       {active === null ? (
         <div className="collection-grid">
-          {query &&
-            !matching.length &&
-            !allFolders.some((item) => t(item.name).toLocaleLowerCase().includes(query)) && (
-              <div className="col-span-full py-16 text-center text-muted">
-                <FolderOpen className="mx-auto mb-3 size-10" strokeWidth={1} />
-                <p>{t("没有匹配的密钥。")}</p>
-              </div>
-            )}
-          {allFolders
-            .filter(
-              (item) =>
-                !query ||
-                t(item.name).toLocaleLowerCase().includes(query) ||
-                matching.some((secret) => secretFolderId(secret, folders) === item.id),
-            )
-            .map((item) => {
-              const members = matching.filter(
-                (secret) => secretFolderId(secret, folders) === item.id,
-              );
-              return (
-                <CollectionCard
-                  key={item.id}
-                  name={t(item.name)}
-                  color={item.color}
-                  count={members.length}
-                  unit={t("项资料")}
-                  description={
-                    members.length
-                      ? t(
-                          "{0} 个账号 · {1} 项凭据",
-                          members.filter((secret) => ["account", "password"].includes(secret.kind))
-                            .length,
-                          members.filter((secret) => !["account", "password"].includes(secret.kind))
-                            .length,
-                        )
-                      : t("账号与凭据的独立收纳空间")
-                  }
-                  openLabel={t("打开分组 {0}", t(item.name))}
-                  editLabel={t("编辑分组 {0}", t(item.name))}
-                  onEdit={item.id ? () => setEditor(item) : undefined}
-                  onOpen={() => {
-                    setActive(item.id);
-                    setSelected([]);
-                  }}
-                  preview={
-                    members.length ? (
-                      members.slice(0, 2).map((secret) => (
-                        <span key={secret.id} className="collection-card-preview-chip">
-                          {secret.name}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="collection-card-preview-label">
-                        {t("空分组 · 打开后添加资料")}
+          {visibleFolders.length === 0 && (
+            <div className="col-span-full py-16 text-center text-muted">
+              <FolderOpen className="mx-auto mb-3 size-10" strokeWidth={1} />
+              <p>{t("没有匹配的密钥。")}</p>
+            </div>
+          )}
+          {visibleFolders.map((item) => {
+            const members = groups.get(item.id) ?? [];
+            const accountCount = members.reduce(
+              (count, secret) =>
+                count + Number(secret.kind === "account" || secret.kind === "password"),
+              0,
+            );
+            return (
+              <CollectionCard
+                key={item.id}
+                name={t(item.name)}
+                color={item.color}
+                count={members.length}
+                unit={t("项资料")}
+                description={
+                  members.length
+                    ? t("{0} 个账号 · {1} 项凭据", accountCount, members.length - accountCount)
+                    : t("账号与凭据的独立收纳空间")
+                }
+                openLabel={t("打开分组 {0}", t(item.name))}
+                editLabel={t("编辑分组 {0}", t(item.name))}
+                onEdit={item.id && !busy ? () => setEditor(item) : undefined}
+                onOpen={() => {
+                  setActive(item.id);
+                }}
+                preview={
+                  members.length ? (
+                    members.slice(0, 2).map((secret) => (
+                      <span key={secret.id} className="collection-card-preview-chip">
+                        {secret.name}
                       </span>
-                    )
-                  }
-                />
-              );
-            })}
+                    ))
+                  ) : (
+                    <span className="collection-card-preview-label">
+                      {t("空分组 · 打开后添加资料")}
+                    </span>
+                  )
+                }
+              />
+            );
+          })}
         </div>
       ) : (
         <>
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-meta">
-              <input
-                type="checkbox"
-                checked={displayed.length > 0 && selectedIds.length === displayed.length}
-                disabled={busy || !displayed.length}
-                onChange={(event) =>
-                  setSelected(event.target.checked ? displayed.map((item) => item.id) : [])
-                }
-              />
-              {t("全选")}
-            </label>
-            {selectedIds.length > 0 && (
-              <div className="w-52">
-                <Select
-                  aria-label={t("移动到分组")}
-                  value=""
-                  placeholder={t("移动到分组")}
-                  disabled={busy}
-                  onValueChange={(value) => void move(value === "__ungrouped" ? "" : value)}
-                  options={allFolders
-                    .filter((item) => item.id !== active)
-                    .map((item) => ({ value: item.id || "__ungrouped", label: t(item.name) }))}
-                />
-              </div>
-            )}
+          <FolderListToolbar
+            destinations={allFolders.filter((item) => item.id !== active)}
+            moveLabel={t("移动到分组")}
+            busy={busy}
+            matchCount={displayed.length}
+            pickedCount={selection.ids.length}
+            hiddenCount={selection.hiddenCount}
+            all={selection.all}
+            mixed={selection.mixed}
+            allShown={selection.allShown}
+            someShown={selection.someShown}
+            reviewing={selection.reviewing}
+            selectMatches={selection.selectMatches}
+            selectPage={selection.selectPage}
+            toggleReview={selection.toggleReview}
+            clear={selection.clear}
+            move={(target) => move(target, selection.ids, selection.clear)}
+          >
             <Button
               className="ml-auto"
               variant="ghost"
               size="sm"
-              onClick={() => state.openComposer("secret", null, { folderId: active ?? "" })}
+              onClick={() => openComposer("secret", null, { folderId: active ?? "" })}
             >
               <Plus className="size-4" />
               {t("添加密钥")}
             </Button>
-          </div>
+          </FolderListToolbar>
           <div className="divide-y divide-line border-y border-line">
-            {displayed.map((secret) => (
+            {selection.shown.map((secret) => (
               <div
                 key={secret.id}
                 className="group flex items-center gap-3 rounded-lg px-2 transition-colors duration-150 hover:bg-card"
@@ -303,20 +281,15 @@ export function VaultWorkspace() {
                 <input
                   type="checkbox"
                   aria-label={t("选择密钥 {0}", secret.name)}
-                  checked={selectedIds.includes(secret.id)}
+                  checked={selection.picked.has(secret.id)}
                   disabled={busy}
-                  onChange={(event) =>
-                    setSelected(
-                      event.target.checked
-                        ? [...selectedIds, secret.id]
-                        : selectedIds.filter((id) => id !== secret.id),
-                    )
-                  }
+                  onChange={(event) => selection.selectRow(secret.id, event.target.checked)}
                 />
                 <button
                   type="button"
                   className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ink"
                   aria-label={t("查看账号与凭据 {0}", secret.name)}
+                  disabled={busy}
                   onClick={(event) => {
                     openFromEvent(event, "secret", secret.id);
                     if (vaultApi() && !useVault.getState().unlocked)
@@ -345,11 +318,12 @@ export function VaultWorkspace() {
                   size="icon-sm"
                   title={t("编辑账号与凭据")}
                   aria-label={t("编辑账号与凭据 {0}", secret.name)}
+                  disabled={busy}
                   onClick={async () => {
                     try {
                       if (vaultApi() && !(await requireVault(t("解锁后继续查看和编辑账号。"))))
                         return;
-                      state.openComposer("secret", secret.id);
+                      openComposer("secret", secret.id);
                     } catch (error) {
                       toast.error(String(error));
                     }
@@ -360,12 +334,18 @@ export function VaultWorkspace() {
               </div>
             ))}
           </div>
-          {displayed.length === 0 && (
+          {selection.visibleCount === 0 && (
             <div className="py-16 text-center text-muted">
               <FolderOpen className="mx-auto mb-3 size-10" strokeWidth={1} />
               <p>{t("没有匹配的密钥。")}</p>
             </div>
           )}
+          <FolderListPages
+            page={selection.page}
+            pageCount={selection.pageCount}
+            busy={busy}
+            setPage={selection.setPage}
+          />
         </>
       )}
       {transferOpen && <BrowserPasswordTransfer close={() => setTransferOpen(false)} />}
@@ -376,7 +356,7 @@ export function VaultWorkspace() {
           close={() => {
             setEditor(null);
             if (active && !useAppStore.getState().secretFolders?.some((item) => item.id === active))
-              setActive(null);
+              if (!busy) setActive(null);
           }}
         />
       )}

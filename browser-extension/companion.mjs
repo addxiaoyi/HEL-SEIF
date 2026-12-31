@@ -12,6 +12,7 @@
     unpaired: "请先在插件中连接已解锁的Helself。",
     locked: "请解锁Helself并重新配对。",
     offline: "Helself暂未连接，请打开桌面端后重试。",
+    rejected: "Helself未能打开这份文档，请稍后重试。",
     insecure: "仅在 HTTPS 网站提供账号填写。",
     expired: "本次记录已过期或浏览器已休眠，请重新读取表单。",
     navigated: "网页已变化，请重新选择账号。",
@@ -203,10 +204,14 @@
   async function showDocument() {
     if (!isDocument() || prefs.nanpadAutoDocument === false || dismissed) return;
     frame("留一份文档到Helself", "保存当前已加载的可见正文和来源链接，便于关联账号与资料。");
-    button(
+    const receiptPanel = panel;
+    const href = location.href;
+    const isCurrent = () => panel === receiptPanel && location.href === href;
+    const saveButton = button(
       "保存当前文档",
       async () => {
         const result = await message("helself-document");
+        if (!isCurrent()) return;
         if (!result?.ok) return report(result);
         status(
           result.status === "existing"
@@ -216,6 +221,24 @@
               : "已保存当前可见正文与来源；未加载内容不在本次快照中。",
         );
         dismissed = true;
+        if (result.canOpen !== true || typeof result.id !== "string") return;
+        saveButton.remove();
+        const openButton = button(
+          "在 Helself 中打开文档",
+          async () => {
+            if (!isCurrent()) return;
+            const opened = await message("helself-open-document", { id: result.id });
+            if (!isCurrent()) return;
+            status(
+              opened?.ok
+                ? "已请求在 Helself 中打开文档。"
+                : ERRORS[opened?.reason] || "无法打开已保存的文档，请重试。",
+            );
+          },
+          "primary",
+          "open-document",
+        );
+        openButton.focus();
       },
       "primary",
       "save-document",

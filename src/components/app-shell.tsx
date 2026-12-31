@@ -1,9 +1,9 @@
 import { hostBridge } from "@/lib/web-bridge";
 import { ViewErrorBoundary } from "./view-error-boundary";
 import { isWeb } from "@/lib/web";
-import { startWebSync } from "@/lib/web-store";
+import { commitWebHydration, startWebSync } from "@/lib/web-store";
 import { Bot, FileText, House, Phone, Server } from "lucide-react";
-import { lazy, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Toaster, toast } from "sonner";
 import { CommandPalette } from "./command-palette";
@@ -50,9 +50,12 @@ const AssetDetailPage = lazy(() =>
 const SshTerminal = lazy(() =>
   import("./ssh-terminal").then((module) => ({ default: module.SshTerminal })),
 );
-const RightRail = lazy(() => import("./right-rail").then((module) => ({ default: module.RightRail })));
+const RightRail = lazy(() =>
+  import("./right-rail").then((module) => ({ default: module.RightRail })),
+);
 
 export function AppShell() {
+  const web = isWeb();
   const locale = useSyncExternalStore(subscribeLocale, getLocale, () => "zh" as const);
   useEffect(() => startLocaleSync(), []);
   useBrowserReminders();
@@ -79,7 +82,8 @@ export function AppShell() {
       });
     });
     const offVault = bridge.onVaultChanged(() => {
-      if (useAppStore.getState().composerPreset?._captureId) useAppStore.getState().closeComposer();
+      const { composerPreset, closeComposer } = useAppStore.getState();
+      if (composerPreset?._captureId || composerPreset?._siteCaptureId) closeComposer();
       void useVault.getState().refresh();
     });
     const offPasswords = bridge.passwords.onChanged((assets) => {
@@ -154,6 +158,52 @@ export function AppShell() {
   const setView = useAppStore((s) => s.setView);
   const setHydrated = useAppStore((s) => s.setHydrated);
   const hydrated = useAppStore((s) => s.hydrated);
+  useEffect(() => {
+    const bridge = desktop();
+    if (!bridge || !hydrated) return;
+    let active = true;
+    let opening = Promise.resolve();
+    let latestRequestSequence = 0;
+    const openDocument = (request: { token: string; id: string; sequence: number }) => {
+      if (request.sequence <= latestRequestSequence) return;
+      latestRequestSequence = request.sequence;
+      const task = opening.then(async () => {
+        if (!active || latestRequestSequence !== request.sequence) return;
+        try {
+          const documents = useDocuments.getState();
+          if (documents.selected !== request.id) await documents.open(request.id);
+          if (!active || latestRequestSequence !== request.sequence) return;
+          useAppStore.getState().setView("docs");
+          await bridge.documents.acknowledgeOpen(request.token);
+        } catch (error) {
+          if (active && latestRequestSequence === request.sequence)
+            latestRequestSequence = request.sequence - 1;
+          throw error;
+        }
+      });
+      opening = task.catch(() => {});
+      void task.catch((error) => {
+        if (active)
+          toast.error(error instanceof Error ? error.message : t("无法打开文档，请重试。"));
+      });
+    };
+    const off = bridge.documents.onOpenRequested(openDocument);
+    void bridge.documents
+      .readyToOpen()
+      .then(({ requests }) => {
+        if (active) requests.forEach(openDocument);
+      })
+      .catch((error) => {
+        if (active)
+          toast.error(error instanceof Error ? error.message : t("无法打开文档，请重试。"));
+      });
+    return () => {
+      active = false;
+      off();
+    };
+  }, [hydrated]);
+  const [webLoadState, setWebLoadState] = useState<"loading" | "failed">("loading");
+  const webSync = useRef<ReturnType<typeof startWebSync>>(null);
   const assetLayout = useSettings((s) => s.assetLayout);
   const wideWorkspace =
     (hydrated && assetLayout !== "cards" && view !== "agent" && view !== "terminal") ||
@@ -179,14 +229,30 @@ export function AppShell() {
   useEffect(() => startMonitorSync((message) => toast.error(message)), []);
 
   useEffect(() => {
-    void Promise.resolve(useAppStore.persist.rehydrate()).then(() => setHydrated(true));
-  }, [setHydrated]);
-  // 网页版：回到页面时载入其他设备写入的新资料。
-  useEffect(
-    () =>
-      isWeb() ? startWebSync(async () => void (await useAppStore.persist.rehydrate())) : undefined,
-    [],
-  );
+    const rehydrate = async () => {
+      await useAppStore.persist.rehydrate();
+      if (!useAppStore.persist.hasHydrated() || (web && !commitWebHydration())) {
+        throw new Error("Helself data could not be loaded");
+      }
+      if (!useAppStore.getState().hydrated) setHydrated(true);
+    };
+
+    if (web) {
+      const sync = startWebSync(rehydrate, setWebLoadState);
+      webSync.current = sync;
+      return () => {
+        sync.stop();
+        webSync.current = null;
+      };
+    }
+
+    void rehydrate().catch((error: unknown) => {
+      console.error("[app-shell] Initial data load failed", error);
+      toast.error(t("无法载入网页资料。"), { duration: Infinity });
+    });
+  }, [setHydrated, web]);
+
+  const retryWebLoad = () => webSync.current?.retry();
 
   // Web preview only: the numbers have nothing behind them, so they drift
   // instead of sitting frozen. The desktop build reads the real thing below.
@@ -237,6 +303,7 @@ export function AppShell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (web && !useAppStore.getState().hydrated) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") {
         e.preventDefault();
         if (e.repeat || document.querySelector('[role="dialog"]') || useVault.getState().prompt)
@@ -259,14 +326,14 @@ export function AppShell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setCommandOpen]);
+  }, [setCommandOpen, web]);
 
-  const web = isWeb();
   const workspace = (
     <>
       {/* 对话使用内部滚动；资产视图保留两列共用的滚动区域。 */}
       <div
         ref={workspaceScroll}
+        data-workspace-scroll
         className={cn(
           "min-h-0 flex-1 overflow-y-auto",
           web && "web-scroll",
@@ -350,10 +417,31 @@ export function AppShell() {
         data-app-ready={hydrated}
         className="app-frame web-frame h-[var(--app-viewport-height,100dvh)] min-h-0 text-ink"
       >
-        <WebTopBar />
-        {workspace}
-        <WebBottomNav />
-        {overlays}
+        {hydrated ? (
+          <>
+            <WebTopBar />
+            {workspace}
+            <WebBottomNav />
+            {overlays}
+          </>
+        ) : (
+          <main className="m-auto w-full max-w-md space-y-4 p-6 text-center">
+            {webLoadState === "failed" ? (
+              <>
+                <p role="alert" className="text-sm text-ink">
+                  {t("无法载入网页资料。")}
+                </p>
+                <button type="button" className="btn btn-primary min-h-11" onClick={retryWebLoad}>
+                  {t("重试")}
+                </button>
+              </>
+            ) : (
+              <p role="status" className="text-sm text-muted">
+                {t("正在加载…")}
+              </p>
+            )}
+          </main>
+        )}
       </div>
     );
 

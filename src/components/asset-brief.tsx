@@ -1,8 +1,9 @@
 import { useEffect, useMemo, type MouseEvent } from "react";
 import { Link2 } from "lucide-react";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { calendarDay } from "../../electron/services/renewals.mjs";
-import { assetRows } from "@/lib/asset-view";
+import { assetCollections, assetRows } from "@/lib/asset-view";
 import { formatBilling, formatMoney } from "@/lib/billing";
 import { useDocuments } from "@/lib/documents";
 import { t } from "@/lib/i18n";
@@ -49,18 +50,24 @@ export function AssetBrief({
   asset: AssetRef;
   onOpenRelations: (asset: AssetRef) => void;
 }) {
-  const state = useAppStore();
+  const assets = useAppStore(useShallow(assetCollections));
+  const links = useAppStore((s) => s.links);
   const documents = useDocuments((s) => s.list);
   useEffect(() => {
     void useDocuments.getState().load().catch(showDocumentError);
   }, []);
 
   const key = resourceKey(asset);
+  const base = useMemo(() => assetRows(assets), [assets]);
+  const rows = useMemo(() => resourceRows(base, documents, assets), [base, documents, assets]);
+  const relations = useMemo(
+    () => confirmedRelations(rows, links, documents),
+    [rows, links, documents],
+  );
+  const byKey = useMemo(() => new Map(rows.map((row) => [resourceKey(row), row])), [rows]);
   const { current, relationCount, related } = useMemo(() => {
-    const rows = resourceRows(assetRows(state), documents, state);
-    const byKey = new Map(rows.map((row) => [resourceKey(row), row]));
     const related: ResourceRow[] = [];
-    for (const { from, to } of confirmedRelations(rows, state.links, documents)) {
+    for (const { from, to } of relations) {
       const fromKey = resourceKey(from);
       const toKey = resourceKey(to);
       if (fromKey !== key && toKey !== key) continue;
@@ -73,7 +80,7 @@ export function AssetBrief({
       relationCount: related.length,
       related: related.filter((row) => row.kind !== "document" || asset.kind === "server"),
     };
-  }, [state, documents, key, asset.kind]);
+  }, [byKey, relations, key, asset.kind]);
 
   if (!current) return null;
   const expires = calendarDay(current.expires);

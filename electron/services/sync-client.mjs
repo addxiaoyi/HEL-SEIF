@@ -76,7 +76,10 @@ const exactJson = (buffer, what) => {
 
 const documentReadError = (label, cause) =>
   Object.assign(
-    new SyncError(`本地文档${label}读取失败，本轮文档同步已停止。请检查文件后重试。`, "document-read"),
+    new SyncError(
+      `本地文档${label}读取失败，本轮文档同步已停止。请检查文件后重试。`,
+      "document-read",
+    ),
     { cause },
   );
 
@@ -620,7 +623,7 @@ export class SyncClient {
     try {
       localList = await docs.list();
     } catch (error) {
-      throw documentReadError("列表", error);
+      throw documentReadError("列表", error.cause ?? error);
     }
     const local = new Map();
     for (const summaryItem of localList) {

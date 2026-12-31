@@ -1,10 +1,14 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+
 export function normalizeCapture(value) {
   if (!value || typeof value.url !== "string" || value.url.length > 4096)
     throw new Error("网站地址不正确。");
   const url = new URL(value.url);
   if (!["https:", "http:"].includes(url.protocol) || !url.hostname)
     throw new Error("仅支持 HTTP 或 HTTPS 网站。");
-  // 路径也可能含重置令牌；跨应用只传站点根地址。
+  // Paths and query strings can contain reset tokens, so only the site root crosses into Helself.
   return {
     url: `${url.origin}/`,
     title:
@@ -56,18 +60,71 @@ export function parseCaptureUrl(value) {
 
 export class CaptureQueue {
   #items = [];
-  #next = 0;
-  add(value) {
-    const capture = parseCaptureUrl(value);
-    if (!capture || this.#items.length >= 10) return false;
-    if (this.#items.some((item) => item.url === capture.url)) return false;
-    this.#items.push({ ...capture, id: String(++this.#next) });
-    return true;
+  #queue = Promise.resolve();
+
+  constructor(file = null) {
+    this.file = file;
   }
+
+  async load() {
+    if (!this.file) return;
+    try {
+      const saved = JSON.parse(await readFile(this.file, "utf8"));
+      const items = [];
+      for (const item of Array.isArray(saved) ? saved.slice(-10) : []) {
+        if (!item || typeof item.id !== "string" || !item.id) continue;
+        try {
+          const capture = normalizeCapture(item);
+          if (!items.some((entry) => entry.id === item.id || entry.url === capture.url))
+            items.push({ ...capture, id: item.id });
+        } catch {
+          continue;
+        }
+      }
+      this.#items = items;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      this.#items = [];
+    }
+  }
+
+  #enqueue(work) {
+    const task = this.#queue.then(work);
+    this.#queue = task.catch(() => {});
+    return task;
+  }
+
+  async #save(items) {
+    if (!this.file) return;
+    const temporary = `${this.file}.${randomUUID()}.tmp`;
+    await mkdir(dirname(this.file), { recursive: true });
+    await writeFile(temporary, JSON.stringify(items), "utf8");
+    await rename(temporary, this.file);
+  }
+
+  add(value) {
+    return this.#enqueue(async () => {
+      const capture = parseCaptureUrl(value);
+      if (!capture || this.#items.length >= 10) return false;
+      if (this.#items.some((item) => item.url === capture.url)) return false;
+      const next = [...this.#items, { ...capture, id: randomUUID() }];
+      await this.#save(next);
+      this.#items = next;
+      return true;
+    });
+  }
+
   list() {
     return this.#items.map((item) => ({ ...item }));
   }
+
   discard(id) {
-    this.#items = this.#items.filter((item) => item.id !== id);
+    return this.#enqueue(async () => {
+      const next = this.#items.filter((item) => item.id !== id);
+      if (next.length === this.#items.length) return false;
+      await this.#save(next);
+      this.#items = next;
+      return true;
+    });
   }
 }

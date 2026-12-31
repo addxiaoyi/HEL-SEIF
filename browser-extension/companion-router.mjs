@@ -6,6 +6,7 @@ const TYPES = new Set([
   "helself-save-pending",
   "helself-dismiss-pending",
   "helself-document",
+  "helself-open-document",
   "helself-save-account",
   "nanpad-auto-capture",
 ]);
@@ -260,7 +261,20 @@ export function createCompanionRouter({
           { url: source.href, title: document.title, text: document.text },
           ctx,
         );
-        return { ok: true, ...result, partial: document.partial, sourceOnly: !document.text };
+        return {
+          ok: true,
+          ...result,
+          canOpen: result.canOpen === true,
+          partial: document.partial,
+          sourceOnly: !document.text,
+        };
+      }
+      if (type === "helself-open-document") {
+        if (typeof message.id !== "string" || !/^doc-[a-zA-Z0-9-]{1,80}$/.test(message.id))
+          throw Error("invalid");
+        const result = await request("/v1/documents/open", { id: message.id }, ctx);
+        if (result.id !== message.id || result.status !== "opening") throw Error("rejected");
+        return { ok: true };
       }
       throw Error("invalid");
     } catch (error) {

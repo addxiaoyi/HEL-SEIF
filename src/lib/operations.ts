@@ -17,36 +17,74 @@ export interface AssetEntry extends AssetRef {
   label: string;
 }
 
-export function updateAssetTags(
+export type AssetOrganization =
+  { kind: "tags"; tags: string; mode: "add" | "remove" } | { kind: "links"; target: AssetRef };
+
+export function prepareAssetTagUpdate(
   snapshot: Snapshot,
   refs: AssetRef[],
   raw: string,
   mode: "add" | "remove",
-): Snapshot {
-  const selected = new Set(refs.map(refKey));
-  const tags = parseTags(raw);
-  const update = <T extends { id: string; tags: string[] }>(kind: AssetKind, items: T[]): T[] =>
-    items.map((item) =>
-      !selected.has(refKey({ kind, id: item.id }))
-        ? item
-        : {
-            ...item,
-            tags:
-              mode === "add"
-                ? [...new Set([...(item.tags ?? []), ...tags])]
-                : (item.tags ?? []).filter((tag) => !tags.includes(tag)),
-          },
-    );
-  return {
-    ...snapshot,
+) {
+  const selected = new Map<AssetKind, Set<string>>();
+  for (const { kind, id } of refs) {
+    const ids = selected.get(kind);
+    if (ids) ids.add(id);
+    else selected.set(kind, new Set([id]));
+  }
+  const tags = new Set(parseTags(raw));
+  const includesTag = (tag: string) => tags.has(tag);
+  const nextTags = (current: string[] | undefined): string[] => {
+    if (mode === "remove") {
+      if (!current) return [];
+      return current.some(includesTag) ? current.filter((tag) => !includesTag(tag)) : current;
+    }
+
+    const merged = new Set(current);
+    const uniqueCount = merged.size;
+    for (const tag of tags) merged.add(tag);
+    return current && uniqueCount === current.length && merged.size === uniqueCount
+      ? current
+      : [...merged];
+  };
+
+  let changed = 0;
+  const update = <T extends { id: string; tags: string[] }>(kind: AssetKind, items: T[]): T[] => {
+    const ids = selected.get(kind);
+    if (!ids) return items;
+
+    let updated: T[] | undefined;
+    for (const [index, item] of items.entries()) {
+      if (!ids.has(item.id)) continue;
+      const updatedTags = nextTags(item.tags);
+      if (updatedTags === item.tags) continue;
+      updated ??= items.slice();
+      updated[index] = { ...item, tags: updatedTags };
+      changed += 1;
+    }
+    return updated ?? items;
+  };
+
+  const collections = {
     servers: update("server", snapshot.servers),
     domains: update("domain", snapshot.domains),
     mailboxes: update("mail", snapshot.mailboxes),
     aiAssets: update("ai", snapshot.aiAssets),
     secrets: update("secret", snapshot.secrets),
     certs: update("cert", snapshot.certs),
-    services: update("service", snapshot.services ?? []),
+    ...(snapshot.services ? { services: update("service", snapshot.services) } : {}),
   };
+  return { collections, changed };
+}
+
+export function updateAssetTags(
+  snapshot: Snapshot,
+  refs: AssetRef[],
+  raw: string,
+  mode: "add" | "remove",
+): Snapshot {
+  const { collections, changed } = prepareAssetTagUpdate(snapshot, refs, raw, mode);
+  return changed ? { ...snapshot, ...collections } : snapshot;
 }
 
 export function assetEntries(s: Snapshot): AssetEntry[] {

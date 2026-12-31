@@ -110,38 +110,40 @@ export function buildUsageChart(rows, metric, group = "source") {
  * @param {UsageRecord[]} rows
  */
 export function buildQuotaChart(rows) {
-  /** @type {Map<string,{id:string, name:string, label:string, latest:UsageRecord, history:UsageRecord[]}>} */
+  /** @type {Map<string,{id:string, name:string, label:string, latest:UsageRecord, days:Map<string,UsageRecord>}>} */
   const groups = new Map();
   for (const row of rows) {
-    if (row.kind !== "quota" || !Number.isFinite(Date.parse(row.checkedAt))) continue;
+    if (row.kind !== "quota") continue;
+    const checkedAt = Date.parse(row.checkedAt);
+    if (!Number.isFinite(checkedAt)) continue;
     const id = JSON.stringify([row.sourceId, row.key]);
     const group = groups.get(id) ?? {
       id,
       name: row.sourceName,
       label: row.label,
       latest: row,
-      history: [],
+      days: new Map(),
     };
-    group.history.push(row);
-    if (Date.parse(row.checkedAt) >= Date.parse(group.latest.checkedAt)) group.latest = row;
+    if (checkedAt >= Date.parse(group.latest.checkedAt)) group.latest = row;
+    const day = collectionDay(row);
+    const previous = group.days.get(day);
+    if (!previous || checkedAt >= Date.parse(previous.checkedAt)) group.days.set(day, row);
     groups.set(id, group);
   }
   return [...groups.values()]
     .map((group) => {
-      /** @type {Map<string,UsageRecord>} */
-      const days = new Map();
-      group.history.sort((a, b) => Date.parse(a.checkedAt) - Date.parse(b.checkedAt));
-      for (const row of group.history) days.set(collectionDay(row), row);
       return {
         id: group.id,
         name: `${group.name} · ${group.label}`,
         value: valid(group.latest.usedPercent) ? group.latest.usedPercent : null,
         checkedAt: group.latest.checkedAt,
-        daily: [...days].map(([day, row]) => ({
-          day,
-          value: valid(row.usedPercent) ? row.usedPercent : null,
-          checkedAt: row.checkedAt,
-        })),
+        daily: [...group.days]
+          .sort(([first], [second]) => first.localeCompare(second))
+          .map(([day, row]) => ({
+            day,
+            value: valid(row.usedPercent) ? row.usedPercent : null,
+            checkedAt: row.checkedAt,
+          })),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));

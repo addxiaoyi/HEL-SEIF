@@ -1,21 +1,26 @@
-import { useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { ListChecks, X, Tags, Link2 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { toast } from "sonner";
 import { useAppStore } from "@/lib/store";
-import { assetRows, filterAssetRows } from "@/lib/asset-view";
-import { assetEntries, refKey, updateAssetTags } from "@/lib/operations";
+import { assetCollections, assetRows, filterAssetRows } from "@/lib/asset-view";
+import { assetEntries, refKey, type AssetEntry } from "@/lib/operations";
 import { parseTags } from "@/lib/tags";
 import { t } from "@/lib/i18n";
 import { AssetPicker } from "./asset-picker";
 import { Button } from "./ui/button";
 import { Field, Input, Select } from "./ui/input";
 
+const NO_SELECTION: string[] = [];
+
 export function AssetOrganizer({
-  initial = [],
+  initial = NO_SELECTION,
+  entries,
   onApplied,
 }: {
   initial?: string[];
+  entries?: AssetEntry[];
   onApplied?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -49,6 +54,7 @@ export function AssetOrganizer({
           </div>
           <OrganizerBody
             initial={initial}
+            entries={entries}
             onApplied={() => {
               setOpen(false);
               onApplied?.();
@@ -60,59 +66,107 @@ export function AssetOrganizer({
   );
 }
 
-function OrganizerBody({ initial, onApplied }: { initial: string[]; onApplied: () => void }) {
-  const state = useAppStore();
-  const [selected, setSelected] = useState(initial);
+function OrganizerBody({
+  initial,
+  entries: providedEntries,
+  onApplied,
+}: {
+  initial: string[];
+  entries?: AssetEntry[];
+  onApplied: () => void;
+}) {
+  const [selected, setSelected] = useState(() => [...new Set(initial)]);
   const [mode, setMode] = useState<"tags" | "links">("tags");
   const [tagMode, setTagMode] = useState<"add" | "remove">("add");
   const [tags, setTags] = useState("");
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
-  const entries = filterAssetRows(
-    assetRows(state),
-    state.view,
-    state.query,
-    state.filter === "attention",
-    state.tagFilter,
-  ).map((row) => ({ ...row, label: row.name }));
-  const refs = entries.filter((entry) => selected.includes(refKey(entry)));
-  const targets = assetEntries(state).filter(
-    (entry) => !refs.some((ref) => refKey(ref) === refKey(entry)),
+  const linking = mode === "links";
+  const usesCurrentView = providedEntries === undefined;
+  const assets = useAppStore(
+    useShallow((state) => (usesCurrentView || linking ? assetCollections(state) : null)),
   );
-  const valid =
-    refs.length > 0 &&
-    (mode === "tags"
-      ? parseTags(tags).length > 0
-      : targets.some((entry) => refKey(entry) === target));
+  const filters = useAppStore(
+    useShallow((state) =>
+      usesCurrentView
+        ? { view: state.view, query: state.query, filter: state.filter, tags: state.tagFilter }
+        : null,
+    ),
+  );
+  const rows = useMemo(
+    () => (usesCurrentView && assets ? assetRows(assets) : []),
+    [assets, usesCurrentView],
+  );
+  const entries = useMemo(() => {
+    if (!filters) return providedEntries ?? [];
+    const { view, query, filter, tags } = filters;
+    return filterAssetRows(rows, view, query, filter === "attention", tags).map(
+      ({ id, kind, name }) => ({ id, kind, label: name }),
+    );
+  }, [filters, providedEntries, rows]);
+  const entryByKey = useMemo(
+    () => new Map(entries.map((entry) => [refKey(entry), entry])),
+    [entries],
+  );
+  const refs = useMemo(() => {
+    if (!selected.length) return [];
+    return [...new Set(selected)]
+      .map((key) => entryByKey.get(key))
+      .filter((entry) => entry !== undefined);
+  }, [entryByKey, selected]);
+  const linkEntries = useMemo(
+    () => (assets && linking ? assetEntries(assets) : []),
+    [assets, linking],
+  );
+  const sourceKeys = useMemo(() => new Set(refs.map(refKey)), [refs]);
+  const destinationByKey = useMemo(
+    () => new Map(linkEntries.map((entry) => [refKey(entry), entry])),
+    [linkEntries],
+  );
+  const destination = sourceKeys.has(target) ? undefined : destinationByKey.get(target);
+  const targetSelection = useMemo(() => (target ? [target] : NO_SELECTION), [target]);
+  const hasTags = useMemo(() => parseTags(tags).length > 0, [tags]);
+  const operation = linking
+    ? destination && ({ kind: "links", target: destination } as const)
+    : hasTags && ({ kind: "tags", tags, mode: tagMode } as const);
+  const canApply = refs.length > 0 && Boolean(operation) && !busy;
+
+  function chooseSources(keys: string[]) {
+    const unique = [...new Set(keys)];
+    setSelected(unique);
+    setTarget((current) => (unique.includes(current) ? "" : current));
+  }
+
+  function chooseDestination(keys: string[]) {
+    setTarget(keys[0] ?? "");
+  }
+
+  async function submitOrganization(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canApply || !operation) return;
+    setBusy(true);
+    try {
+      const changed = await useAppStore.getState().organizeAssets(refs, operation);
+      if (!changed) {
+        toast.info(t(linking ? "所选资产已关联到此目标" : "所选资产的标签无需更改"));
+        return;
+      }
+      toast.success(t("已整理 {0} 项资产", changed));
+      onApplied();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <form
-      className="space-y-4"
-      onSubmit={async (event) => {
-        event.preventDefault();
-        if (!valid || busy) return;
-        setBusy(true);
-        try {
-          if (mode === "tags")
-            await useAppStore.setState((latest) => updateAssetTags(latest, refs, tags, tagMode));
-          else {
-            const to = targets.find((entry) => refKey(entry) === target);
-            if (to) await state.linkAssetsMany(to, refs);
-          }
-          state.log(t("已整理 {0} 项资产", refs.length));
-          toast.success(t("已整理 {0} 项资产", refs.length));
-          onApplied();
-        } catch (error) {
-          toast.error(error instanceof Error ? error.message : String(error));
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
+    <form className="space-y-4" onSubmit={submitOrganization}>
       <AssetPicker
         label={t("待整理资产")}
         entries={entries}
         selected={selected}
-        onChange={setSelected}
+        onChange={chooseSources}
       />
       <div className="flex gap-2" role="group" aria-label={t("整理方式")}>
         <Button
@@ -155,18 +209,17 @@ function OrganizerBody({ initial, onApplied }: { initial: string[]; onApplied: (
           </Field>
         </>
       ) : (
-        <Select
-          aria-label={t("关联到")}
-          value={targets.some((e) => refKey(e) === target) ? target : ""}
-          onValueChange={setTarget}
-          options={[
-            { value: "", label: t("选择关联资产") },
-            ...targets.map((entry) => ({ value: refKey(entry), label: entry.label })),
-          ]}
+        <AssetPicker
+          label={t("关联到")}
+          entries={linkEntries}
+          selected={targetSelection}
+          selectionMode="single"
+          excludedKeys={sourceKeys}
+          onChange={chooseDestination}
         />
       )}
       <div className="flex justify-end">
-        <Button type="submit" disabled={!valid || busy}>
+        <Button type="submit" disabled={!canApply}>
           {t(busy ? "保存中…" : "应用到所选资产")}
         </Button>
       </div>

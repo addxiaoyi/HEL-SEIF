@@ -170,10 +170,15 @@ export function renewalTimeline(snapshot, { withinDays = 90, now = new Date() } 
  * @param {{ from: string, to: string, now?: Date }} range 日历日 YYYY-MM-DD
  * @returns {(RenewalEntry & { projected: boolean })[]}
  */
-export function renewalCalendar(snapshot, { from, to, now = new Date() }) {
+export function renewalCalendar(snapshot, range) {
+  return renewalCalendarFromAssets(renewableAssets(snapshot), range);
+}
+
+/** @param {RenewableAsset[]} assets @param {{ from: string, to: string, now?: Date }} range */
+export function renewalCalendarFromAssets(assets, { from, to, now = new Date() }) {
   /** @type {(RenewalEntry & { projected: boolean })[]} */
   const out = [];
-  for (const x of renewableAssets(snapshot)) {
+  for (const x of assets) {
     if (!x.date) continue;
     const step = x.billing?.cycle === "month" ? 1 : x.billing?.cycle === "year" ? 12 : 0;
     // 最多推算 50 年，避免很早以前的到期日在长区间里空转。

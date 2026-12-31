@@ -2,6 +2,93 @@
   --asset-selection-width: 44px;
 }
 
+.asset-selection-tray {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin-block: 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-card);
+}
+
+.asset-selection-tray-heading,
+.asset-selection-tray-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.asset-selection-tray-heading {
+  justify-content: space-between;
+}
+
+.asset-selection-tray-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-meta);
+  font-weight: 600;
+}
+
+.asset-selection-tray-count svg {
+  width: 16px;
+  height: 16px;
+}
+
+.asset-selection-tray-count small {
+  color: var(--color-muted);
+  font-size: inherit;
+  font-weight: 400;
+}
+
+.asset-selection-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.asset-selection-chips > li:not(.asset-selection-overflow) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  min-width: 0;
+  padding-inline-start: 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg);
+  font-size: var(--text-2xs);
+}
+
+.asset-selection-chip-name {
+  max-width: min(32vw, 220px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-selection-chip-kind,
+.asset-selection-overflow {
+  color: var(--color-muted);
+}
+
+.asset-selection-overflow {
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-meta);
+}
+
 .asset-table.asset-table-selectable .asset-selection-cell {
   width: var(--asset-selection-width);
   padding: 0;
@@ -26,6 +113,24 @@
   height: 16px;
   accent-color: var(--color-ink);
   cursor: inherit;
+}
+
+.asset-table-selectable .asset-selection-control,
+.asset-selection-chips [data-slot="button"] {
+  min-width: 36px;
+  min-height: 36px;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .asset-selection-tray-actions [data-slot="button"],
+  .asset-selection-chips > li:not(.asset-selection-overflow) {
+    min-height: 44px;
+  }
+
+  .asset-selection-chips [data-slot="button"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .asset-table-selectable tbody tr[data-selected] td {
