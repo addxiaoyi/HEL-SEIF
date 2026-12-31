@@ -1,6 +1,8 @@
 # Windows 签名接入
 
-**v1.17.17 的 Windows x64 安装器和桌面程序均未签名。** 本版以 `unsigned` 模式发布，离线包、在线引导器和桌面主程序在 `WINDOWS-SIGNATURES.json` 中登记为 `NotSigned`。请从 [GitHub Release](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.17) 下载，并核对同版校验清单。受信签名可以验证发布者和文件完整性，SmartScreen 仍会单独判断应用信誉。[v1.17.17 发布与验收记录](releases/v1.17.17.md)
+**v1.17.18 的 Windows x64 安装器和桌面程序均未签名。** 本版以 `unsigned` 模式发布，离线包、在线引导器和桌面主程序在 `WINDOWS-SIGNATURES.json` 中登记为 `NotSigned`。请从 [GitHub Release](https://github.com/addxiaoyi/HEL-SEIF/releases/tag/v1.17.18) 下载，并核对同版校验清单。受信签名可以验证发布者和文件完整性，SmartScreen 仍会单独判断应用信誉。[v1.17.18 发布与验收记录](releases/v1.17.18.md)
+
+v1.17.17 也以 unsigned 模式发布，保留在[上一版本验收记录](releases/v1.17.17.md)。
 
 ## 申请渠道
 
