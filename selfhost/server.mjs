@@ -794,6 +794,12 @@ export async function createWebServer({
     },
 
     "GET /api/web/documents": async (req, res) => send(res, 200, await documents.list()),
+    "POST /api/web/document-search": async (req, res) => {
+      const input = await json(req, 4096);
+      if (typeof input?.query !== "string" || input.query.length > 256)
+        throw new HttpError(400, "文档搜索词最多 256 个字符");
+      send(res, 200, await documents.search(input.query));
+    },
 
     /** 与桌面版 preload 同名的频道；只放行 bridge.mjs 里列出的方法。 */
     "POST /api/web/rpc": async (req, res) => {

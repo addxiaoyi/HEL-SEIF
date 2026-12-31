@@ -1,4 +1,4 @@
-import { lazy, useEffect, useRef, useState } from "react";
+import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { FileText, MoreHorizontal, Plus, Search, Trash2 } from "lucide-react";
@@ -13,12 +13,22 @@ import { LazyView } from "./lazy-view";
 import "./document-actions.css";
 
 const DocumentEditor = lazy(() => import("./document-editor"));
+const editorFallback = (
+  <div className="document-detail p-6 text-sm text-muted" role="status">
+    {t("正在加载…")}
+  </div>
+);
 const fail = (error: unknown) =>
   toast.error(error instanceof Error ? error.message : String(error));
 
 type DeleteTarget = Pick<DocumentAsset, "id" | "title"> & { returnFocus: HTMLElement | null };
 export function DocumentsWorkspace() {
-  const { list, selected, drafts, load, open, create } = useDocuments();
+  const list = useDocuments((s) => s.list);
+  const selected = useDocuments((s) => s.selected);
+  const openRevision = useDocuments((s) => s.openRevision);
+  const load = useDocuments((s) => s.load);
+  const open = useDocuments((s) => s.open);
+  const create = useDocuments((s) => s.create);
   const listCollapsed = useSettings((s) => s.documentListCollapsed);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -50,7 +60,7 @@ export function DocumentsWorkspace() {
     setBrowsing(false);
     setNewDocumentId((id) => (id === selected ? id : null));
     listRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
-  }, [selected]);
+  }, [openRevision, selected]);
   useEffect(() => {
     if (!window.matchMedia("(max-width: 1100px)").matches) return;
     // 窄屏切换面板时让焦点跟随可见内容，阅读时不自动唤起输入键盘。
@@ -80,11 +90,14 @@ export function DocumentsWorkspace() {
       if (s.selected) void s.flush(s.selected).catch(fail);
     };
   }, [load]);
-  const filtered = list.filter(
-    (doc) =>
-      (filter !== "unbound" || doc.bindings.length === 0) &&
-      (doc.title + doc.excerpt).toLocaleLowerCase().includes(query.toLocaleLowerCase()),
-  );
+  const filtered = useMemo(() => {
+    const needle = query.toLocaleLowerCase();
+    return list.filter(
+      (doc) =>
+        (filter !== "unbound" || doc.bindings.length === 0) &&
+        (doc.title + doc.excerpt).toLocaleLowerCase().includes(needle),
+    );
+  }, [list, filter, query]);
   return (
     <div
       ref={workspaceRef}
@@ -182,24 +195,14 @@ export function DocumentsWorkspace() {
         </div>
         <div className="documents-list-footer">{t("{0} 篇文档", filtered.length)}</div>
       </aside>
-      {selected && drafts[selected] ? (
-        <LazyView
+      {selected ? (
+        <SelectedDocument
           key={selected}
-          fallback={
-            <div className="document-detail p-6 text-sm text-muted" role="status">
-              {t("正在加载…")}
-            </div>
-          }
-        >
-          <DocumentEditor
-            doc={drafts[selected]}
-            initiallyEditing={newDocumentId === selected}
-            onBrowse={() => setBrowsing(true)}
-            onDelete={(returnFocus) =>
-              setDeleteTarget({ id: selected, title: drafts[selected].title, returnFocus })
-            }
-          />
-        </LazyView>
+          id={selected}
+          initiallyEditing={newDocumentId === selected}
+          onBrowse={() => setBrowsing(true)}
+          onDelete={setDeleteTarget}
+        />
       ) : (
         <div className="document-welcome">
           <FileText className="size-10 text-muted" />
@@ -228,6 +231,31 @@ export function DocumentsWorkspace() {
         />
       )}
     </div>
+  );
+}
+
+function SelectedDocument({
+  id,
+  initiallyEditing,
+  onBrowse,
+  onDelete,
+}: {
+  id: string;
+  initiallyEditing: boolean;
+  onBrowse: () => void;
+  onDelete: (target: DeleteTarget) => void;
+}) {
+  const doc = useDocuments((s) => s.drafts[id]);
+  if (!doc) return null;
+  return (
+    <LazyView fallback={editorFallback}>
+      <DocumentEditor
+        doc={doc}
+        initiallyEditing={initiallyEditing}
+        onBrowse={onBrowse}
+        onDelete={(returnFocus) => onDelete({ id, title: doc.title, returnFocus })}
+      />
+    </LazyView>
   );
 }
 

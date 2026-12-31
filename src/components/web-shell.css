@@ -85,6 +85,14 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
+@media (max-width: 479px) {
+  .web-brand-name span {
+    display: none;
+  }
+  .web-brand-name {
+    font-size: var(--text-meta);
+  }
+}
 
 .web-nav {
   display: none;

@@ -57,6 +57,7 @@ export class DesktopUpdater {
     this.state = { state: "idle", current, page: PAGE, ...(manual ? { manual: true } : {}) };
     this.job = null;
     this.downloaded = null;
+    if (!supported) return;
     engine.autoDownload = false;
     engine.autoInstallOnAppQuit = false;
     engine.allowPrerelease = false;

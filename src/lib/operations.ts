@@ -17,36 +17,74 @@ export interface AssetEntry extends AssetRef {
   label: string;
 }
 
-export function updateAssetTags(
+export type AssetOrganization =
+  { kind: "tags"; tags: string; mode: "add" | "remove" } | { kind: "links"; target: AssetRef };
+
+export function prepareAssetTagUpdate(
   snapshot: Snapshot,
   refs: AssetRef[],
   raw: string,
   mode: "add" | "remove",
-): Snapshot {
-  const selected = new Set(refs.map(refKey));
-  const tags = parseTags(raw);
-  const update = <T extends { id: string; tags: string[] }>(kind: AssetKind, items: T[]): T[] =>
-    items.map((item) =>
-      !selected.has(refKey({ kind, id: item.id }))
-        ? item
-        : {
-            ...item,
-            tags:
-              mode === "add"
-                ? [...new Set([...(item.tags ?? []), ...tags])]
-                : (item.tags ?? []).filter((tag) => !tags.includes(tag)),
-          },
-    );
-  return {
-    ...snapshot,
+) {
+  const selected = new Map<AssetKind, Set<string>>();
+  for (const { kind, id } of refs) {
+    const ids = selected.get(kind);
+    if (ids) ids.add(id);
+    else selected.set(kind, new Set([id]));
+  }
+  const tags = new Set(parseTags(raw));
+  const includesTag = (tag: string) => tags.has(tag);
+  const nextTags = (current: string[] | undefined): string[] => {
+    if (mode === "remove") {
+      if (!current) return [];
+      return current.some(includesTag) ? current.filter((tag) => !includesTag(tag)) : current;
+    }
+
+    const merged = new Set(current);
+    const uniqueCount = merged.size;
+    for (const tag of tags) merged.add(tag);
+    return current && uniqueCount === current.length && merged.size === uniqueCount
+      ? current
+      : [...merged];
+  };
+
+  let changed = 0;
+  const update = <T extends { id: string; tags: string[] }>(kind: AssetKind, items: T[]): T[] => {
+    const ids = selected.get(kind);
+    if (!ids) return items;
+
+    let updated: T[] | undefined;
+    for (const [index, item] of items.entries()) {
+      if (!ids.has(item.id)) continue;
+      const updatedTags = nextTags(item.tags);
+      if (updatedTags === item.tags) continue;
+      updated ??= items.slice();
+      updated[index] = { ...item, tags: updatedTags };
+      changed += 1;
+    }
+    return updated ?? items;
+  };
+
+  const collections = {
     servers: update("server", snapshot.servers),
     domains: update("domain", snapshot.domains),
     mailboxes: update("mail", snapshot.mailboxes),
     aiAssets: update("ai", snapshot.aiAssets),
     secrets: update("secret", snapshot.secrets),
     certs: update("cert", snapshot.certs),
-    services: update("service", snapshot.services ?? []),
+    ...(snapshot.services ? { services: update("service", snapshot.services) } : {}),
   };
+  return { collections, changed };
+}
+
+export function updateAssetTags(
+  snapshot: Snapshot,
+  refs: AssetRef[],
+  raw: string,
+  mode: "add" | "remove",
+): Snapshot {
+  const { collections, changed } = prepareAssetTagUpdate(snapshot, refs, raw, mode);
+  return changed ? { ...snapshot, ...collections } : snapshot;
 }
 
 export function assetEntries(s: Snapshot): AssetEntry[] {
@@ -92,8 +130,16 @@ export interface CalendarItem {
   detail: string;
 }
 
+export const DEFAULT_REMINDER_DAYS = 21;
+const MIN_PHONE_REMINDER_DAYS = 30;
+const DAY_MS = 86_400_000;
+
 // 无到期日的告警放在导出当天；固定 UID 便于日历再次导入时识别同一事项。
-export function calendarItems(s: Snapshot, now = new Date()): CalendarItem[] {
+export function calendarItems(
+  s: Snapshot,
+  now = new Date(),
+  leadDays = DEFAULT_REMINDER_DAYS,
+): CalendarItem[] {
   const today = now.toISOString().slice(0, 10);
   const out: CalendarItem[] = [];
   const add = (kind: string, id: string, title: string, date: string, detail: string) => {
@@ -102,7 +148,7 @@ export function calendarItems(s: Snapshot, now = new Date()): CalendarItem[] {
   };
   for (const record of s.phoneNumbers ?? []) {
     const expiry = phoneExpiry(record.expiresAt, now);
-    if (expiry.days !== null && expiry.days <= 30)
+    if (expiry.days !== null && expiry.days <= Math.max(MIN_PHONE_REMINDER_DAYS, leadDays))
       add(
         "phone",
         record.id,
@@ -126,7 +172,7 @@ export function calendarItems(s: Snapshot, now = new Date()): CalendarItem[] {
   ] as const) {
     for (const x of entries) {
       const date = "renewsAt" in x ? x.renewsAt : x.expiresAt;
-      const due = Date.parse(date) <= now.getTime() + 21 * 86_400_000;
+      const due = Date.parse(date) <= now.getTime() + leadDays * DAY_MS;
       if (x.status !== "online" || due)
         add(
           kind,
@@ -137,8 +183,8 @@ export function calendarItems(s: Snapshot, now = new Date()): CalendarItem[] {
         );
     }
   }
-  // VPS 与服务资产的到期日与 AI 订阅相同，提前 21 天进入提醒；id 与异常提醒区分开。
-  for (const x of extraExpiryCandidates(s, now))
+  // 到期提醒与异常提醒使用不同的 ID。
+  for (const x of extraExpiryCandidates(s, now, leadDays))
     add(
       `${x.kind}-expiry`,
       x.id,

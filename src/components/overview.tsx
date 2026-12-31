@@ -1,4 +1,7 @@
 import { hasServerObservation } from "@/lib/server-observation.mjs";
+import { OperationsCenter } from "./operations-center";
+import { ForecastPanel } from "./forecast-panel";
+import { useLocalDay } from "@/lib/use-local-day";
 import { StatusBadge } from "./ui/status-badge";
 import { combinedInCny, renewalTimeline, spendSummary } from "../../electron/services/renewals.mjs";
 import { formatMoney } from "@/lib/billing";
@@ -49,8 +52,12 @@ export function Overview() {
     })),
   );
   const usdToCny = useSettings((s) => s.usdToCny);
-  const counts = useAppStore(useShallow(attentionOf));
+  const today = useLocalDay();
+  const counts = useAppStore(useShallow((s) => attentionOf(s, new Date(today + "T12:00:00"))));
   const setView = useAppStore((s) => s.setView);
+  const otherCount = useAppStore(
+    (s) => s.mailboxes.length + s.secrets.length + s.phoneNumbers.length,
+  );
   const nodes = useMemo(() => servers.flatMap((server) => server.nodes ?? []), [servers]);
   const spend = useMemo(() => {
     const summary = spendSummary(costs);
@@ -61,9 +68,11 @@ export function Overview() {
     return {
       value:
         combined && parts.length > 1 ? formatMoney(combined.monthly, "CNY") : parts.join(" + "),
-      due: renewalTimeline(costs, { withinDays: 30 }).filter((entry) => entry.days >= 0).length,
+      due: renewalTimeline(costs, { withinDays: 30, now: new Date(today + "T12:00:00") }).filter(
+        (entry) => entry.days >= 0,
+      ).length,
     };
-  }, [costs, usdToCny]);
+  }, [costs, usdToCny, today]);
   const stats: {
     label: string;
     value: number | string;
@@ -124,7 +133,8 @@ export function Overview() {
     domains.length +
     costs.services.length +
     costs.aiAssets.length +
-    costs.certs.length;
+    costs.certs.length +
+    otherCount;
   const statStrip = (
     <section className="stat-strip" aria-label={t("资产摘要")}>
       {stats.map(({ label, value, detail, icon: Icon, view }) => (
@@ -139,54 +149,59 @@ export function Overview() {
       ))}
     </section>
   );
-  const attentionSection = attention.length > 0 && (
-    <PageSection
-      title={t("待处理事项")}
-      description={t("点击分类查看异常资产")}
-      aria-label={t("待处理事项")}
-      action={
-        <button
-          type="button"
-          className="section-link"
-          onClick={() =>
-            useAppStore
-              .getState()
-              .askAgent(
-                t(
-                  "逐项分析需要留意的 {0} 项资产：原因、会影响哪些关联资产、下一步怎么处理。请引用依据。",
-                  counts.total,
-                ),
-              )
-          }
-        >
-          <Sparkles aria-hidden="true" />
-          {t("让 AI 逐项分析")}
-        </button>
-      }
-    >
-      <div className="row-grid">
-        {attention.map(([view, label, count]) => (
-          <RowButton
-            key={view}
-            className="attention-row"
-            title={
-              <>
-                <span className="attention-chip-dot" aria-hidden="true" />
-                {t(label)} · {t("{0} 项需要留意", count)}
-              </>
+  const attentionSection =
+    attention.length > 0 ? (
+      <PageSection
+        title={t("待处理事项")}
+        description={t("点击分类查看异常资产")}
+        aria-label={t("待处理事项")}
+        action={
+          <button
+            type="button"
+            className="section-link"
+            onClick={() =>
+              useAppStore
+                .getState()
+                .askAgent(
+                  t(
+                    "逐项分析需要留意的 {0} 项资产：原因、会影响哪些关联资产、下一步怎么处理。请引用依据。",
+                    counts.total,
+                  ),
+                )
             }
-            onClick={() => {
-              if (view === "phones") useAppStore.getState().openPhones({ attention: true });
-              else {
-                setView(view);
-                useAppStore.getState().setFilter("attention");
+          >
+            <Sparkles aria-hidden="true" />
+            {t("让 AI 逐项分析")}
+          </button>
+        }
+      >
+        <div className="row-grid">
+          {attention.map(([view, label, count]) => (
+            <RowButton
+              key={view}
+              className="attention-row"
+              title={
+                <>
+                  <span className="attention-chip-dot" aria-hidden="true" />
+                  {t(label)} · {t("{0} 项需要留意", count)}
+                </>
               }
-            }}
-          />
-        ))}
-      </div>
-    </PageSection>
-  );
+              onClick={() => {
+                if (view === "phones") useAppStore.getState().openPhones({ attention: true });
+                else {
+                  setView(view);
+                  useAppStore.getState().setFilter("attention");
+                }
+              }}
+            />
+          ))}
+        </div>
+      </PageSection>
+    ) : (
+      <PageSection title={t("待处理事项")} aria-label={t("待处理事项")}>
+        <p className="overview-quiet-state">{t("暂无待处理事项")}</p>
+      </PageSection>
+    );
   const serverSection = servers.length > 0 && (
     <PageSection
       title={t("服务器")}
@@ -222,13 +237,24 @@ export function Overview() {
       </div>
     </PageSection>
   );
+  const priorities = (
+    <div className="overview-data-grid">
+      <div className="grid min-w-0 gap-5">
+        {attentionSection}
+        <OperationsCenter />
+      </div>
+      <div className="grid min-w-0 gap-5">
+        <UpcomingRenewals showEmpty />
+        <ForecastPanel snapshot={costs} compact />
+      </div>
+    </div>
+  );
   const headline = assetTotal
     ? counts.total
       ? t("{0} 项资产，{1} 项需要留意", assetTotal, counts.total)
       : t("{0} 项资产，一切正常", assetTotal)
     : t("从添加第一项资产开始");
 
-  // 网页版：宽屏仪表盘。上方是这台 VPS 的实时状态，下面左栏资产、右栏续费与动态。
   if (isWeb())
     return (
       <div className="web-dashboard page-stagger">
@@ -242,18 +268,17 @@ export function Overview() {
             {t("添加资产")}
           </Button>
         </header>
+        {priorities}
         <LazyView>
           <HostPulse />
         </LazyView>
         {statStrip}
         <div className="web-dashboard-grid">
           <div className="web-dashboard-col">
-            {attentionSection}
             {serverSection}
             <QuickStart />
           </div>
           <div className="web-dashboard-col">
-            <UpcomingRenewals />
             <ActivityJournal />
           </div>
         </div>
@@ -307,13 +332,9 @@ export function Overview() {
         </div>
       </DepthHero>
 
+      {priorities}
       {statStrip}
-
       <QuickStart />
-      <UpcomingRenewals />
-
-      {attentionSection}
-
       <div className={servers.length ? "overview-columns" : "grid gap-8"}>
         {serverSection}
         <ActivityJournal />

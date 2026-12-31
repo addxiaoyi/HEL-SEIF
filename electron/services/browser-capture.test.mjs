@@ -25,16 +25,16 @@ test("外部协议拒绝非网站、重复参数、未知路由及额外凭据�
   ])
     assert.equal(parseCaptureUrl(url), null, url.slice(0, 80));
 });
-test("接收队列去重、限制长度、按编号丢弃且不覆盖在编写的请求", () => {
+test("接收队列去重、限制长度、按编号丢弃且不覆盖在编写的请求", async () => {
   const queue = new CaptureQueue();
   for (let i = 0; i < 10; i++)
-    assert.equal(queue.add(captureUrl({ url: `https://${i}.example.com` })), true);
-  assert.equal(queue.add(captureUrl({ url: "https://new.example.com" })), false);
-  assert.equal(queue.add(captureUrl({ url: "https://0.example.com" })), false);
+    assert.equal(await queue.add(captureUrl({ url: `https://${i}.example.com` })), true);
+  assert.equal(await queue.add(captureUrl({ url: "https://new.example.com" })), false);
+  assert.equal(await queue.add(captureUrl({ url: "https://0.example.com" })), false);
   const first = queue.list()[0];
   first.title = "changed";
   assert.notEqual(queue.list()[0].title, "changed");
-  queue.discard(first.id);
+  await queue.discard(first.id);
   assert.equal(queue.list().length, 9);
-  assert.equal(queue.add(captureUrl({ url: "https://new.example.com" })), true);
+  assert.equal(await queue.add(captureUrl({ url: "https://new.example.com" })), true);
 });

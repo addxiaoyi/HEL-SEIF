@@ -156,6 +156,7 @@ export default defineConfig(({ command, isPreview }) => ({
         "**/release/**",
         "**/screenshots/**",
         "**/.codegraph/**",
+        "**/.vercel/output/**",
         "**/dist-desktop/**",
         "**/dist-web/**",
       ],

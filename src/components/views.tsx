@@ -16,9 +16,27 @@ const HostMonitorView = lazy(() =>
 const UsageWorkspace = lazy(() =>
   import("./usage-workspace").then((m) => ({ default: m.UsageWorkspace })),
 );
-import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { useShallow } from "zustand/react/shallow";
-import { Search, SquareTerminal, X, LayoutGrid, Table2, Network, Plus } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  SquareTerminal,
+  X,
+  LayoutGrid,
+  Table2,
+  Network,
+  Plus,
+} from "lucide-react";
 const AssetWorkspace = lazy(() =>
   import("./asset-workspace").then((module) => ({ default: module.AssetWorkspace })),
 );
@@ -35,7 +53,10 @@ const MailWorkspace = lazy(() =>
 const VaultWorkspace = lazy(() =>
   import("./vault-workspace").then((module) => ({ default: module.VaultWorkspace })),
 );
-import { useSettings } from "@/lib/settings";
+import {
+  useSettings,
+  type SavedServiceSort,
+} from "@/lib/settings";
 import { AiCard, CertCard, DomainCard, MailCard, SecretCard, ServerCard } from "./asset-card";
 const AgentView = lazy(() =>
   import("./agent-view").then((module) => ({ default: module.AgentView })),
@@ -43,7 +64,7 @@ const AgentView = lazy(() =>
 import { GroupHeading, TagBar } from "./tag-bar";
 import { RefreshAllButton } from "./refresh-button";
 import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import { Input, Select } from "./ui/input";
 import { CountUp } from "./ui/time-ago";
 import { isDesktop } from "@/lib/desktop";
 import { useLive } from "@/lib/live";
@@ -51,11 +72,14 @@ import { GlobalNodesHub } from "./ui/global-nodes-hub";
 import { type ProbeKind } from "@/lib/probes";
 import { attentionOf, dotClass, KIND_LABEL } from "@/lib/status";
 import { useAppStore } from "@/lib/store";
-import { groupByTag, matchesTags, tagIndex, tagsOf } from "@/lib/tags";
-import type { AssetKind, Status, Taggable, ViewId } from "@/lib/types";
+import { matchesTags, tagIndex, tagsOf } from "@/lib/tags";
+import type { AssetKind, ServiceAsset, Status, Taggable, ViewId } from "@/lib/types";
 import { cn, formatUsd } from "@/lib/utils";
-import { t } from "@/lib/i18n";
-import { CREATE_LABELS } from "@/lib/create-asset";
+import { intlLocale, t } from "@/lib/i18n";
+import { createAsset, CREATE_LABELS } from "@/lib/create-asset";
+import { activeServiceType, serviceSearchText } from "@/lib/asset-view";
+import { AssetList, Empty } from "./asset-list";
+import { SavedAssetViews } from "./saved-asset-views";
 
 export function MainView() {
   const view = useAppStore((s) => s.view);
@@ -69,17 +93,27 @@ export function MainView() {
         view === "agent" && "agent-view-frame",
       )}
     >
-      <Suspense
-        fallback={
-          <div className="p-6 text-sm text-muted" role="status">
-            {t("正在加载…")}
-          </div>
-        }
-      >
-        {view === "services" && <IntegrationsEntry />}
-        {view === "domains" && <DomainsCloudflareEntry />}
-        <ViewBody />
-      </Suspense>
+      {/* 总览已静态加载，与外壳同步水合，避免语言切换早于总览水合。 */}
+      {view === "overview" ? (
+        <Overview />
+      ) : (
+        <Suspense
+          fallback={
+            <div className="p-6 text-sm text-muted" role="status">
+              {t("正在加载…")}
+            </div>
+          }
+        >
+          {view === "services" && (
+            <>
+              <IntegrationsEntry />
+              <ServiceTypeBar />
+            </>
+          )}
+          {view === "domains" && <DomainsCloudflareEntry />}
+          <ViewBody />
+        </Suspense>
+      )}
     </div>
   );
 }
@@ -106,8 +140,6 @@ function ViewBody() {
       return <PhoneWorkspace />;
     case "renewals":
       return <RenewalsWorkspace />;
-    case "overview":
-      return <Overview />;
     case "nodes":
       return <NodesView />;
     case "servers":
@@ -294,6 +326,13 @@ function ListHeader() {
         </div>
 
         <div className="ml-auto flex items-center gap-1.5">
+          <SavedAssetViews
+            key={view}
+            view={view}
+            filter={filter}
+            query={query}
+            filterTitle={(preset) => t(TITLE[preset.view][preset.filter])}
+          />
           <RefreshAllButton kind={PROBE_KIND[view]} />
           <Button
             variant="ghost"
@@ -397,67 +436,16 @@ const TITLE: Record<string, { all: string; attention: string }> = {
 };
 
 function match(q: string, ...parts: Array<string | number | undefined>) {
-  if (!q.trim()) return true;
-  const n = q.toLowerCase();
+  const n = q.trim().toLocaleLowerCase();
+  if (!n) return true;
   return parts.some((p) =>
     String(p ?? "")
-      .toLowerCase()
+      .toLocaleLowerCase()
       .includes(n),
   );
 }
 
-function Empty({ text }: { text: string }) {
-  return (
-    <div className="rounded-xl bg-card px-6 py-16 text-center shadow-card">
-      <p className="text-meta text-muted">{text}</p>
-    </div>
-  );
-}
-
 const GRID = "grid gap-3 @lg:grid-cols-2 @4xl:grid-cols-3";
-
-/**
- * One list, two layouts.
- *
- * Flat is a plain grid. Grouped splits into one section per tag — an asset with
- * three tags shows up in all three, because tags are labels rather than
- * folders, and anything untagged collects in a trailing section.
- */
-function AssetList<T extends { id: string } & Partial<Taggable>>({
-  items,
-  empty,
-  render,
-}: {
-  items: T[];
-  empty: string;
-  render: (item: T) => ReactNode;
-}) {
-  const grouped = useAppStore((s) => s.groupByTag);
-
-  if (items.length === 0) {
-    return (
-      <div className="mx-4 mt-4">
-        <Empty text={empty} />
-      </div>
-    );
-  }
-
-  if (!grouped) {
-    return <div className={cn("stagger-in mx-4 mt-4 pb-24", GRID)}>{items.map(render)}</div>;
-  }
-
-  return (
-    <div className="mx-4 mt-4 space-y-6 pb-24">
-      {groupByTag(items).map((group) => (
-        <section key={group.tag} className={cn("stagger-in", GRID)}>
-          <GroupHeading label={group.label} count={group.items.length} />
-          {group.items.map(render)}
-        </section>
-      ))}
-    </div>
-  );
-}
-
 /** Shared narrowing: attention tab, tag selection, then the text filter. */
 function useListFilter<T extends { status: Status } & Partial<Taggable>>(
   list: T[],
@@ -466,6 +454,8 @@ function useListFilter<T extends { status: Status } & Partial<Taggable>>(
   const filter = useAppStore((s) => s.filter);
   const query = useAppStore((s) => s.query);
   const tagFilter = useAppStore((s) => s.tagFilter);
+  const search = query.trim().toLocaleLowerCase();
+  if (filter === "all" && !search && tagFilter.length === 0) return list;
   return list.filter((item) => {
     if (
       filter === "attention" &&
@@ -473,7 +463,12 @@ function useListFilter<T extends { status: Status } & Partial<Taggable>>(
     )
       return false;
     if (!matchesTags(item, tagFilter)) return false;
-    return match(query, ...text(item));
+    if (!search) return true;
+    return text(item).some((part) =>
+      String(part ?? "")
+        .toLocaleLowerCase()
+        .includes(search),
+    );
   });
 }
 
@@ -496,48 +491,197 @@ function ServersView() {
   );
 }
 
+const SERVICE_PAGE_SIZE = 24;
+function sortServices(list: ServiceAsset[], sort: SavedServiceSort, locale: string) {
+  if (sort === "default") return list;
+  const names = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
+  return [...list].sort((a, b) => {
+    if (sort === "expiry" && a.expiresAt !== b.expiresAt) {
+      if (!a.expiresAt) return 1;
+      if (!b.expiresAt) return -1;
+      return a.expiresAt < b.expiresAt ? -1 : 1;
+    }
+    return names.compare(a.name, b.name);
+  });
+}
+
+function ServiceTypeBar() {
+  const types = useAppStore((s) => s.assetTypes);
+  const typeFilter = useSettings((state) => state.serviceTypeFilter);
+  const setTypeFilter = useSettings((state) => state.setServiceTypeFilter);
+  const activeType = activeServiceType(types, typeFilter) ?? "all";
+  return (
+    <div className="service-type-bar mx-4 mt-4">
+      {types.length > 0 && (
+        <div className="service-type-chips" role="group" aria-label={t("按资产类型筛选")}>
+          {[{ id: "all", name: t("全部类型") }, ...types].map((type) => (
+            <button
+              key={type.id}
+              type="button"
+              aria-pressed={activeType === type.id}
+              onClick={() => setTypeFilter(type.id)}
+            >
+              {type.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <AssetTypeManagerButton />
+    </div>
+  );
+}
+
 function ServicesView() {
   const list = useAppStore((s) => s.services);
   const types = useAppStore((s) => s.assetTypes);
-  const [typeFilter, setTypeFilter] = useState("all");
-  // 删掉正在筛选的类型后回到全部。
-  const activeType = types.some((type) => type.id === typeFilter) ? typeFilter : "all";
-  const byType = useMemo(
-    () => (activeType === "all" ? list : list.filter((s) => s.typeId === activeType)),
-    [list, activeType],
+  const filter = useAppStore((s) => s.filter);
+  const query = useAppStore((s) => s.query);
+  const tagFilter = useAppStore((s) => s.tagFilter);
+  const typeFilter = useSettings((state) => state.serviceTypeFilter);
+  const sort = useSettings((state) => state.serviceSort);
+  const setSort = useSettings((state) => state.setServiceSort);
+  const locale = intlLocale();
+  const search = useDeferredValue(query.trim().toLocaleLowerCase());
+  const isSearching = Boolean(search);
+  const typeNames = useMemo(() => new Map(types.map((type) => [type.id, type.name])), [types]);
+  const activeType = activeServiceType(types, typeFilter);
+  const ordered = useMemo(() => sortServices(list, sort, locale), [list, sort, locale]);
+  const searchIndex = useMemo(
+    () =>
+      isSearching
+        ? new Map(
+            list.map((service) => [
+              service.id,
+              serviceSearchText(service, typeNames.get(service.typeId ?? "")),
+            ]),
+          )
+        : null,
+    [isSearching, list, typeNames],
   );
-  const items = useListFilter(byType, (s) => [
-    s.name,
-    s.category,
-    s.url,
-    s.provider,
-    types.find((type) => type.id === s.typeId)?.name ?? "",
-    Object.values(s.fields ?? {}).join(" "),
-    tagsOf(s).join(" "),
-  ]);
+  const hasActiveFilters =
+    filter === "attention" || isSearching || tagFilter.length > 0 || Boolean(activeType);
+  const items = useMemo(() => {
+    if (!hasActiveFilters) return ordered;
+    return ordered.filter((service) => {
+      if (filter === "attention" && service.status === "online") return false;
+      if (activeType && service.typeId !== activeType) return false;
+      if (!matchesTags(service, tagFilter)) return false;
+      return !searchIndex || searchIndex.get(service.id)?.includes(search);
+    });
+  }, [activeType, filter, hasActiveFilters, ordered, search, searchIndex, tagFilter]);
+
+  const scope = JSON.stringify([filter, search, tagFilter, activeType, sort, locale]);
+  const showFirstServicePrompt = list.length === 0 && !hasActiveFilters;
+  return (
+    <ServiceResults
+      scope={scope}
+      items={items}
+      sort={sort}
+      onSortChange={setSort}
+      initialEmpty={showFirstServicePrompt}
+      hasActiveFilters={hasActiveFilters}
+      onClearFilters={() => {
+        useAppStore.setState({ filter: "all", query: "", tagFilter: [] });
+        useSettings.setState({ serviceTypeFilter: "all", serviceSort: "default" });
+      }}
+    />
+  );
+}
+
+function ServiceResults({
+  scope,
+  items,
+  sort,
+  onSortChange,
+  initialEmpty,
+  hasActiveFilters,
+  onClearFilters,
+}: {
+  scope: string;
+  items: ServiceAsset[];
+  sort: SavedServiceSort;
+  onSortChange: (sort: SavedServiceSort) => void;
+  initialEmpty: boolean;
+  hasActiveFilters: boolean;
+  onClearFilters: () => void;
+}) {
+  const pageCount = Math.max(1, Math.ceil(items.length / SERVICE_PAGE_SIZE));
+  const [paging, setPaging] = useState({ scope, page: 1 });
+  const page = paging.scope === scope ? Math.min(paging.page, pageCount) : 1;
+  useEffect(() => {
+    if (paging.scope !== scope || paging.page !== page) setPaging({ scope, page });
+  }, [page, paging.page, paging.scope, scope]);
+  const setPage = (page: number) => setPaging({ scope, page });
+  const start = (page - 1) * SERVICE_PAGE_SIZE;
+  const end = Math.min(start + SERVICE_PAGE_SIZE, items.length);
+
   return (
     <>
-      <div className="service-type-bar mx-4 mt-4">
-        {types.length > 0 && (
-          <div className="service-type-chips" role="group" aria-label={t("按资产类型筛选")}>
-            {[{ id: "all", name: t("全部类型") }, ...types].map((type) => (
-              <button
-                key={type.id}
-                type="button"
-                aria-pressed={activeType === type.id}
-                onClick={() => setTypeFilter(type.id)}
-              >
-                {type.name}
-              </button>
-            ))}
+      {items.length > 0 && (
+        <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className="text-meta tabular-nums text-muted">
+            {t("第 {0}–{1} 项，共 {2} 项", start + 1, end, items.length)}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              className="w-auto"
+              aria-label={t("服务卡片排序")}
+              value={sort}
+              onValueChange={(value) => onSortChange(value as SavedServiceSort)}
+              options={[
+                { value: "default", label: t("默认顺序") },
+                { value: "name", label: t("按名称排序") },
+                { value: "expiry", label: t("到期日优先") },
+              ]}
+            />
+            {pageCount > 1 && (
+              <nav className="flex items-center gap-1" aria-label={t("服务卡片分页")}>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  aria-label={t("上一页")}
+                  title={t("上一页")}
+                  disabled={page === 1}
+                  onClick={() => setPage(page - 1)}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </Button>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  aria-label={t("下一页")}
+                  title={t("下一页")}
+                  disabled={page === pageCount}
+                  onClick={() => setPage(page + 1)}
+                >
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+              </nav>
+            )}
           </div>
-        )}
-        <AssetTypeManagerButton />
-      </div>
+        </div>
+      )}
       <AssetList
-        items={items}
-        empty={t("没有匹配的服务。点击「添加服务」记录 Workers、博客或自建服务。")}
-        render={(s) => <ServiceCard key={s.id} data={s} />}
+        items={items.slice(start, end)}
+        groupSource={items}
+        empty={
+          initialEmpty
+            ? t("还没有服务资产。添加一个 Worker、博客或自建服务，集中记录入口、提供方和关联信息。")
+            : t("当前筛选下没有匹配的服务。清除筛选后可重新查看全部服务。")
+        }
+        emptyAction={
+          initialEmpty ? (
+            <Button onClick={() => void createAsset("service")}>
+              <Plus aria-hidden="true" />
+              {t("添加服务")}
+            </Button>
+          ) : hasActiveFilters ? (
+            <Button variant="outline" onClick={onClearFilters}>
+              {t("清除所有筛选")}
+            </Button>
+          ) : undefined
+        }
+        render={(service) => <ServiceCard key={service.id} data={service} />}
       />
     </>
   );
@@ -613,9 +757,14 @@ function TagsView() {
   const secrets = useAppStore((s) => s.secrets);
   const certs = useAppStore((s) => s.certs);
   const services = useAppStore((s) => s.services);
+  const assetTypes = useAppStore((s) => s.assetTypes);
   const selected = useAppStore((s) => s.tagFilter);
   const query = useAppStore((s) => s.query);
   const filter = useAppStore((s) => s.filter);
+  const serviceTypeNames = useMemo(
+    () => new Map(assetTypes.map((type) => [type.id, type.name])),
+    [assetTypes],
+  );
   const toggleTag = useAppStore((s) => s.toggleTag);
   const clearTags = useAppStore((s) => s.clearTags);
 
@@ -689,20 +838,62 @@ function TagsView() {
     );
   }
 
-  const keep = <T extends { tags?: string[] }>(items: T[]) =>
-    items.filter((x) => matchesTags(x, selected));
+  const keep = <T extends { tags?: string[] }>(
+    items: T[],
+    fields: (item: T) => Array<string | undefined>,
+  ) => items.filter((item) => matchesTags(item, selected) && match(query, ...fields(item)));
 
   const sections: Array<{ kind: AssetKind; items: ReactNode[] }> = (
     [
-      { kind: "server", items: keep(scope.servers).map((s) => <ServerCard key={s.id} data={s} />) },
-      { kind: "domain", items: keep(scope.domains).map((s) => <DomainCard key={s.id} data={s} />) },
-      { kind: "mail", items: keep(scope.mailboxes).map((s) => <MailCard key={s.id} data={s} />) },
-      { kind: "ai", items: keep(scope.aiAssets).map((s) => <AiCard key={s.id} data={s} />) },
-      { kind: "secret", items: keep(scope.secrets).map((s) => <SecretCard key={s.id} data={s} />) },
-      { kind: "cert", items: keep(scope.certs).map((s) => <CertCard key={s.id} data={s} />) },
+      {
+        kind: "server",
+        items: keep(scope.servers, (s) => [
+          s.name,
+          s.label,
+          s.host,
+          s.os,
+          s.region,
+          tagsOf(s).join(" "),
+        ]).map((s) => <ServerCard key={s.id} data={s} />),
+      },
+      {
+        kind: "domain",
+        items: keep(scope.domains, (s) => [s.name, s.registrar, s.dns, tagsOf(s).join(" ")]).map(
+          (s) => <DomainCard key={s.id} data={s} />,
+        ),
+      },
+      {
+        kind: "mail",
+        items: keep(scope.mailboxes, (s) => [s.address, s.domain, tagsOf(s).join(" ")]).map((s) => (
+          <MailCard key={s.id} data={s} />
+        )),
+      },
+      {
+        kind: "ai",
+        items: keep(scope.aiAssets, (s) => [s.name, s.provider, s.plan, tagsOf(s).join(" ")]).map(
+          (s) => <AiCard key={s.id} data={s} />,
+        ),
+      },
+      {
+        kind: "secret",
+        items: keep(scope.secrets, (s) => [s.name, s.kind, s.hint, tagsOf(s).join(" ")]).map(
+          (s) => <SecretCard key={s.id} data={s} />,
+        ),
+      },
+      {
+        kind: "cert",
+        items: keep(scope.certs, (s) => [
+          s.cn,
+          s.issuer,
+          s.sans.join(" "),
+          tagsOf(s).join(" "),
+        ]).map((s) => <CertCard key={s.id} data={s} />),
+      },
       {
         kind: "service",
-        items: keep(scope.services).map((s) => <ServiceCard key={s.id} data={s} />),
+        items: keep(scope.services, (s) => [
+          serviceSearchText(s, serviceTypeNames.get(s.typeId ?? "")),
+        ]).map((s) => <ServiceCard key={s.id} data={s} />),
       },
     ] as Array<{ kind: AssetKind; items: ReactNode[] }>
   ).filter((section) => section.items.length > 0);
@@ -710,7 +901,7 @@ function TagsView() {
   if (sections.length === 0) {
     return (
       <div className="mx-4 mt-4">
-        <Empty text={t("没有同时带上这些标签的资产。")} />
+        <Empty text={query.trim() ? t("没有匹配的资产") : t("没有同时带上这些标签的资产。")} />
       </div>
     );
   }
@@ -773,9 +964,7 @@ function TerminalView() {
             )
           : isDesktop()
             ? t("选择一台主机，打开真实 SSH 会话。需要先在密钥库中保存该主机的凭据。")
-            : t(
-                "选择一台主机建立 SSH 连接。监控离线时也可尝试连接，连接结果会在终端中显示。",
-              )}
+            : t("选择一台主机建立 SSH 连接。监控离线时也可尝试连接，连接结果会在终端中显示。")}
       </p>
       {items.length === 0 ? (
         <Empty text={t("没有匹配的主机。")} />

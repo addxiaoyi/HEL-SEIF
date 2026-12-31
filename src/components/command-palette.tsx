@@ -29,7 +29,7 @@ export function CommandPalette() {
   if (!mounted) return null;
   const close = () => setOpen(false);
   return (
-    <LazyDialog title={t("搜索资产与操作")} onClose={close}>
+    <LazyDialog title={t("搜索资产、文档与操作")} onClose={close}>
       <Palette shown={shown} onClose={close} />
     </LazyDialog>
   );

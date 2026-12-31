@@ -13,12 +13,14 @@ const password = $("#password");
 const status = $("#status");
 const send = $("#send");
 const pairing = $("#pairing");
+const openDocument = $("#open-document");
 let capture = null;
 let tabId;
 let token = "";
 let connected = false;
 let busy = false;
 let candidates = [];
+let savedDocumentId = null;
 
 function message(text, state = "") {
   status.textContent = text;
@@ -31,6 +33,8 @@ function controls() {
   $("#pair-button").disabled = busy;
   $("#disconnect").disabled = busy;
   $("#save-document").disabled = busy || !capture || !connected;
+  openDocument.disabled = busy || !connected || !savedDocumentId;
+  openDocument.hidden = !connected || !savedDocumentId;
   $("#save-pending").disabled = busy || !connected;
 }
 function connection(text, state = "") {
@@ -40,9 +44,10 @@ function connection(text, state = "") {
   pairing.hidden = connected;
   controls();
 }
-async function forgetConnection() {
+async function forgetConnection({ preserveDocumentReceipt = false } = {}) {
   token = "";
   connected = false;
+  if (!preserveDocumentReceipt) savedDocumentId = null;
   await chrome.storage.session.remove(tokenKey);
   pairing.hidden = false;
   pairing.open = true;
@@ -65,12 +70,12 @@ async function request(path, options = {}, authenticated = true) {
       },
     });
     if (response.status === 401) {
-      await forgetConnection();
+      await forgetConnection({ preserveDocumentReceipt: true });
       connection("连接已失效，请重新配对", "error");
       throw new Error("请在已解锁的Helself桌面端生成新的配对码。");
     }
     if (response.status === 423) {
-      await forgetConnection();
+      await forgetConnection({ preserveDocumentReceipt: true });
       connection("密钥库已锁定", "error");
       throw new Error("请解锁Helself，再生成新的配对码连接。");
     }
@@ -139,6 +144,7 @@ async function readTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const previousUrl = capture?.url;
   capture = normalizeCapture(tab);
+  if (previousUrl !== capture.url) savedDocumentId = null;
   tabId = tab.id;
   if (previousUrl !== capture.url || !title.value.trim()) title.value = capture.title;
   $("#url").textContent = capture.url;
@@ -204,6 +210,7 @@ $("#pair-form").addEventListener("submit", async (event) => {
       throw new Error("桌面端返回的连接信息无效。");
     await chrome.storage.session.set({ [tokenKey]: nextToken });
     token = nextToken;
+    savedDocumentId = null;
     $("#pair-code").value = "";
     const state = await request("/v1/status", { method: "POST", body: "{}" });
     if (!state.unlocked) throw new Error("请先解锁桌面端密钥库。");
@@ -304,7 +311,7 @@ await Promise.allSettled([
       }
       const state = await request("/v1/status", { method: "POST", body: "{}" });
       if (!state.unlocked) {
-        await forgetConnection();
+        await forgetConnection({ preserveDocumentReceipt: true });
         connection("请解锁桌面端", "error");
         return;
       }
@@ -329,7 +336,7 @@ const companionErrors = {
 async function companion(type, extra = {}) {
   const result = await chrome.runtime.sendMessage({ type, tabId, ...extra });
   if (result?.reason === "unpaired" || result?.reason === "locked") {
-    await forgetConnection();
+    await forgetConnection({ preserveDocumentReceipt: true });
     connection(
       result.reason === "locked" ? "请解锁桌面端并重新配对" : "连接已失效，请重新配对",
       "error",
@@ -408,9 +415,9 @@ $("#save-document").addEventListener("click", async (event) => {
   if (!event.isTrusted || busy) return;
   busy = true;
   controls();
-  $("#save-document").disabled = true;
   try {
     const result = await companion("helself-document");
+    savedDocumentId = result.canOpen === true && typeof result.id === "string" ? result.id : null;
     message(
       result.status === "existing"
         ? "此来源已保存，未覆盖已有文档。"
@@ -424,7 +431,20 @@ $("#save-document").addEventListener("click", async (event) => {
   } finally {
     busy = false;
     controls();
-    $("#save-document").disabled = !connected;
+  }
+});
+openDocument.addEventListener("click", async (event) => {
+  if (!event.isTrusted || busy || !connected || !savedDocumentId) return;
+  busy = true;
+  controls();
+  try {
+    await companion("helself-open-document", { id: savedDocumentId });
+    message("已请求在 Helself 中打开文档。", "success");
+  } catch (error) {
+    message(`无法打开已保存的文档。${error.message}`, "error");
+  } finally {
+    busy = false;
+    controls();
   }
 });
 for (const [id, key] of [

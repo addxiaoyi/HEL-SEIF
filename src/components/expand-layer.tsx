@@ -1,5 +1,6 @@
 import { vaultApi } from "@/lib/vault-api";
 import { AssetDocuments } from "./asset-documents";
+import { AssetBrief } from "./asset-brief";
 const PhoneBindings = lazy(() =>
   import("./phone-workspace").then((module) => ({ default: module.PhoneBindings })),
 );
@@ -79,6 +80,7 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
   const [deleting, setDeleting] = useState(false);
   const [serverTab, setServerTab] = useState<ServerTab>("overview");
   const currentServer = asset.kind === "server" ? servers.find((s) => s.id === asset.id) : null;
+  const hasExpiryReminder = Boolean(currentServer?.expiresAt && currentServer.expiryReminderDays !== "off");
   const currentAccount =
     asset.kind === "secret"
       ? secrets.find((item) => item.id === asset.id && ["account", "password"].includes(item.kind))
@@ -149,6 +151,12 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
       <AssetRelations key={`links:${asset.kind}:${asset.id}`} asset={asset} />
     </div>
   );
+  const assetBrief = (
+    <AssetBrief
+      asset={{ kind: asset.kind, id: asset.id }}
+      onOpenRelations={(ref) => useAppStore.getState().setView("relations", { relationFocus: ref })}
+    />
+  );
   const accountInAside =
     !currentAccount &&
     asset.kind !== "service" &&
@@ -180,6 +188,7 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
       <div className="detail-layout">
         <div className="detail-column">
           {summary}
+          {assetBrief}
           <div className="detail-block">
             <Suspense fallback={<p className="p-5 text-sm text-muted">{t("正在加载…")}</p>}>
               <MetricHistory key={`metrics:${asset.id}`} serverId={asset.id} />
@@ -197,6 +206,7 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
       <div className="detail-layout">
         <div className="detail-column">
           {summary}
+          {assetBrief}
           {currentAccount && account}
         </div>
         <div className="detail-column">
@@ -223,6 +233,21 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
             </Button>
             <Button variant="danger" onClick={() => void deleteAccount()}>
               {t("确认删除账号")}
+            </Button>
+          </div>
+        </EditorDialog>
+      )}
+      {confirmDelete && hasExpiryReminder && (
+        <EditorDialog title={t("确认删除")} onClose={() => setConfirmDelete(false)}>
+          <p className="text-sm leading-relaxed text-muted">
+            {t("此服务器的到期提醒也会一并移除。")}
+          </p>
+          <div className="mt-6 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setConfirmDelete(false)}>
+              {t("取消")}
+            </Button>
+            <Button variant="danger" onClick={() => remove(asset.kind, asset.id)}>
+              {t("确认删除")}
             </Button>
           </div>
         </EditorDialog>
@@ -270,7 +295,11 @@ function AssetDetail({ asset }: { asset: ExpandState }) {
             size="icon-sm"
             disabled={deleting}
             title={t("删除")}
-            onClick={() => (currentAccount ? setConfirmDelete(true) : remove(asset.kind, asset.id))}
+            onClick={() =>
+              currentAccount || hasExpiryReminder
+                ? setConfirmDelete(true)
+                : remove(asset.kind, asset.id)
+            }
             aria-label={t("删除")}
           >
             <Trash2 className="size-4" />

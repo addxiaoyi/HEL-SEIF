@@ -12,8 +12,9 @@ import {
   RefreshCw,
   Unlink,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useShallow } from "zustand/react/shallow";
 import { Button } from "./ui/button";
 import { Select } from "./ui/input";
 import { AssetPicker } from "./asset-picker";
@@ -23,6 +24,7 @@ import {
   assetEntries,
   calendarItems,
   createCalendar,
+  DEFAULT_REMINDER_DAYS,
   refKey,
   type AssetRef,
 } from "@/lib/operations";
@@ -34,21 +36,36 @@ import { downloadText, formatDate } from "@/lib/utils";
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function CalendarExport() {
+  const [exporting, setExporting] = useState(false);
+
+  async function exportReminders() {
+    setExporting(true);
+    try {
+      const prefs = await desktop()?.preferences.get();
+      const items = calendarItems(useAppStore.getState(), new Date(), prefs?.reminderDays);
+      if (!items.length) {
+        toast(t("没有待处理的事项，全部正常。"));
+        return;
+      }
+      downloadText("helself-reminders.ics", createCalendar(items), "text/calendar;charset=utf-8");
+      toast(t("已导出 {0} 项提醒", items.length));
+    } catch (err) {
+      console.error("CalendarExport: failed to export reminders", err);
+      toast.error(t("无法导出提醒日历，请重试。"));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <Button
       variant="ghost"
       size="icon-sm"
       title={t("导出提醒日历")}
       aria-label={t("导出提醒日历")}
-      onClick={() => {
-        const items = calendarItems(useAppStore.getState());
-        if (!items.length) {
-          toast(t("没有待处理的事项，全部正常。"));
-          return;
-        }
-        downloadText("helself-reminders.ics", createCalendar(items), "text/calendar;charset=utf-8");
-        toast(t("已导出 {0} 项提醒", items.length));
-      }}
+      disabled={exporting}
+      aria-busy={exporting}
+      onClick={exportReminders}
     >
       <CalendarArrowDown className="size-4" />
     </Button>
@@ -56,18 +73,49 @@ export function CalendarExport() {
 }
 
 export function AssetRelations({ asset }: { asset: AssetRef }) {
-  const state = useAppStore();
+  const assets = useAppStore(
+    useShallow((state) => ({
+      servers: state.servers,
+      domains: state.domains,
+      mailboxes: state.mailboxes,
+      aiAssets: state.aiAssets,
+      secrets: state.secrets,
+      certs: state.certs,
+      services: state.services,
+    })),
+  );
+  const links = useAppStore((state) => state.links);
+  const setExpanded = useAppStore((state) => state.setExpanded);
+  const linkAssets = useAppStore((state) => state.linkAssets);
+  const linkAssetsMany = useAppStore((state) => state.linkAssetsMany);
+  const unlinkAssets = useAppStore((state) => state.unlinkAssets);
   const [selected, setSelected] = useState("");
   const [multiple, setMultiple] = useState<string[]>([]);
   const [batch, setBatch] = useState(false);
-  const entries = assetEntries(state);
   const self = refKey(asset);
-  const related = state.links.flatMap((link) =>
-    refKey(link.from) === self ? [link.to] : refKey(link.to) === self ? [link.from] : [],
+  const entries = useMemo(() => assetEntries({ ...assets, assetTypes: [] }), [assets]);
+  const related = useMemo(
+    () =>
+      links.flatMap((link) =>
+        refKey(link.from) === self ? [link.to] : refKey(link.to) === self ? [link.from] : [],
+      ),
+    [links, self],
   );
-  const choices = entries.filter(
-    (entry) => refKey(entry) !== self && !related.some((ref) => refKey(ref) === refKey(entry)),
+  const relatedKeys = useMemo(() => new Set(related.map(refKey)), [related]);
+  const entriesByKey = useMemo(
+    () => new Map(entries.map((entry) => [refKey(entry), entry])),
+    [entries],
   );
+  const choices = useMemo(
+    () => entries.filter((entry) => refKey(entry) !== self && !relatedKeys.has(refKey(entry))),
+    [entries, relatedKeys, self],
+  );
+  const choicesByKey = useMemo(
+    () => new Map(choices.map((entry) => [refKey(entry), entry])),
+    [choices],
+  );
+  const selectedTarget = choicesByKey.get(selected);
+  const multipleKeys = useMemo(() => new Set(multiple), [multiple]);
   return (
     <section className="detail-section">
       <h3 className="tool-heading">
@@ -77,7 +125,7 @@ export function AssetRelations({ asset }: { asset: AssetRef }) {
       {related.length === 0 && <p className="tool-empty">{t("尚未关联资产")}</p>}
       <ul className="divide-y divide-line">
         {related.map((ref) => {
-          const entry = entries.find((x) => refKey(x) === refKey(ref));
+          const entry = entriesByKey.get(refKey(ref));
           if (!entry) return null;
           return (
             <li key={refKey(ref)} className="flex min-w-0 items-center gap-2 py-2">
@@ -85,7 +133,7 @@ export function AssetRelations({ asset }: { asset: AssetRef }) {
                 className="min-w-0 flex-1 text-left text-meta hover:underline"
                 onClick={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();
-                  state.setExpanded({
+                  setExpanded({
                     ...ref,
                     origin: { x: r.x, y: r.y, w: r.width, h: r.height },
                   });
@@ -99,7 +147,7 @@ export function AssetRelations({ asset }: { asset: AssetRef }) {
                 size="icon-sm"
                 title={t("解除关联")}
                 aria-label={t("解除关联")}
-                onClick={() => state.unlinkAssets(asset, ref)}
+                onClick={() => unlinkAssets(asset, ref)}
               >
                 <Unlink className="size-4" />
               </Button>
@@ -111,7 +159,7 @@ export function AssetRelations({ asset }: { asset: AssetRef }) {
         <Select
           className="min-w-0 flex-1 text-meta"
           aria-label={t("选择关联资产")}
-          value={choices.some((x) => refKey(x) === selected) ? selected : ""}
+          value={selectedTarget ? selected : ""}
           onValueChange={setSelected}
           options={[
             { value: "", label: t("选择关联资产") },
@@ -125,13 +173,12 @@ export function AssetRelations({ asset }: { asset: AssetRef }) {
         <Button
           variant="outline"
           size="icon-sm"
-          disabled={!choices.some((x) => refKey(x) === selected)}
+          disabled={!selectedTarget}
           title={t("添加关联")}
           aria-label={t("添加关联")}
           onClick={() => {
-            const target = choices.find((x) => refKey(x) === selected);
-            if (target) {
-              state.linkAssets(asset, target);
+            if (selectedTarget) {
+              linkAssets(asset, selectedTarget);
               setSelected("");
             }
           }}
@@ -156,11 +203,11 @@ export function AssetRelations({ asset }: { asset: AssetRef }) {
             onChange={setMultiple}
           />
           <Button
-            disabled={!choices.some((entry) => multiple.includes(refKey(entry)))}
+            disabled={!choices.some((entry) => multipleKeys.has(refKey(entry)))}
             onClick={() => {
-              state.linkAssetsMany(
+              linkAssetsMany(
                 asset,
-                choices.filter((entry) => multiple.includes(refKey(entry))),
+                choices.filter((entry) => multipleKeys.has(refKey(entry))),
               );
               setMultiple([]);
             }}
@@ -433,7 +480,7 @@ export function DesktopSettings() {
             <span>{t("到期前多少天开始提醒")}</span>
             <select
               aria-label={t("到期前多少天开始提醒")}
-              value={prefs.reminderDays ?? 21}
+              value={prefs.reminderDays ?? DEFAULT_REMINDER_DAYS}
               disabled={busy}
               onChange={(e) => void save({ reminderDays: Number(e.target.value) })}
               className="rounded-md border border-line bg-card px-2 py-1"

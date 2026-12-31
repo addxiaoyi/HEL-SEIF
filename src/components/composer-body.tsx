@@ -1,4 +1,5 @@
 import { vaultApi } from "@/lib/vault-api";
+import { desktop } from "@/lib/desktop";
 import { X, LogIn, Pencil, ChartNoAxesCombined, ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -49,6 +50,8 @@ import {
   sshDraftForSave,
 } from "@/lib/composer-draft.mjs";
 
+const EMPTY_MAILBOXES: readonly Mailbox[] = [];
+
 export default function ComposerBody({
   kind,
   editingId,
@@ -60,24 +63,7 @@ export default function ComposerBody({
   shown: boolean;
   onClose: () => void;
 }) {
-  const servers = useAppStore((s) => s.servers);
-  const domains = useAppStore((s) => s.domains);
-  const mailboxes = useAppStore((s) => s.mailboxes);
-  const aiAssets = useAppStore((s) => s.aiAssets);
-  const secrets = useAppStore((s) => s.secrets);
-  const certs = useAppStore((s) => s.certs);
-  const services = useAppStore((s) => s.services);
-  // Reading the collections directly keeps `existing` referentially stable
-  // between renders, which is what the reset effect below keys on.
-  const existing = findAsset(kind, editingId, {
-    servers,
-    domains,
-    mailboxes,
-    aiAssets,
-    secrets,
-    certs,
-    services,
-  });
+  const existing = useAppStore((state) => findAsset(kind, editingId, state));
   const preset = useAppStore((s) => s.composerPreset);
   const [form, setForm] = useState<Record<string, string>>(() => ({
     ...defaults(kind, existing),
@@ -92,6 +78,8 @@ export default function ComposerBody({
   const [imageBusy, setImageBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const standaloneAccount = kind === "secret" && form.kind === "account";
+  const canLinkMailbox = kind === "secret" && ["password", "account"].includes(form.kind);
+  const mailboxes = useAppStore((state) => (canLinkMailbox ? state.mailboxes : EMPTY_MAILBOXES));
   const formRef = useRef(form);
   formRef.current = form;
   const accountGeneration = useRef(0);
@@ -195,6 +183,12 @@ export default function ComposerBody({
       toast.error(t("请填写显示名称"));
       return;
     }
+    const captureId = form._siteCaptureId;
+    const captureApi = captureId ? desktop()?.capture : null;
+    if (captureId && !captureApi) {
+      toast.error(t("账号保存失败，请重试"));
+      return;
+    }
     const generation = accountGeneration.current;
     const accountStillOpen = () =>
       sessionActive.current &&
@@ -206,7 +200,7 @@ export default function ComposerBody({
         useAppStore.getState().composerPreset?._captureId === form._captureId &&
         useVault.getState().unlocked);
     if (!captureStillOpen() || !accountStillOpen()) return;
-    const id = editingId ?? uid(kind.slice(0, 3));
+    const id = captureId || editingId || uid(kind.slice(0, 3));
     setSaving(true);
     try {
       // Secrets go to the encrypted vault before the asset is written, so a
@@ -226,7 +220,7 @@ export default function ComposerBody({
             try {
               if (!captureStillOpen() || !accountStillOpen()) return;
               const vault = vaultApi()!;
-              const previous = editingId ? await vault.get(accountId(id)) : null;
+              const previous = editingId || captureId ? await vault.get(accountId(id)) : null;
               if (!captureStillOpen() || !accountStillOpen()) return;
               const account = accountFromForm(accountDraft, previous);
               if (standaloneAccount && (!account?.username?.trim() || !account.password)) {
@@ -265,8 +259,40 @@ export default function ComposerBody({
       }
 
       if (!captureStillOpen() || !accountStillOpen()) return;
-      persist(kind, id, form, existing, serverMode);
-      if (kind === "secret" && ["password", "account"].includes(form.kind) && form._mailboxId) {
+      if (captureId) {
+        const currentSecret = useAppStore.getState().secrets.find((item) => item.id === id);
+        const capturedAccount: Secret = {
+          ...defaults("secret", currentSecret),
+          ...(currentSecret ?? {}),
+          id,
+          imageDataUrl: form.imageDataUrl || currentSecret?.imageDataUrl || "",
+          name: form.name.trim(),
+          folderId: form.folderId || currentSecret?.folderId,
+          kind: standaloneAccount ? "account" : "password",
+          hint: "",
+          value: "",
+          lastRotated: currentSecret?.lastRotated ?? new Date().toISOString(),
+          tags: parseTags(form.tags ?? currentSecret?.tags?.join(", ") ?? ""),
+          status: currentSecret?.status ?? "online",
+          notes: "",
+        };
+        try {
+          await useAppStore.getState().upsertCapturedSecret(capturedAccount);
+        } catch {
+          if (accountStillOpen()) toast.error(t("账号保存失败，请重试"));
+          return;
+        }
+        try {
+          await captureApi!.confirmSaved(captureId);
+        } catch {
+          if (accountStillOpen()) toast.error(t("账号已保存，但收件箱确认失败，请重试。"));
+          return;
+        }
+      } else {
+        persist(kind, id, form, existing, serverMode);
+      }
+      if (!accountStillOpen()) return;
+      if (canLinkMailbox && form._mailboxId) {
         useAppStore.getState().linkAssets({ kind, id }, { kind: "mail", id: form._mailboxId });
       }
       useAppStore
@@ -466,7 +492,7 @@ export default function ComposerBody({
                   {fields(kind, form, set, editingId)}
                 </div>
               )}
-              {kind === "secret" && ["password", "account"].includes(form.kind) && (
+              {canLinkMailbox && (
                 <div className="mt-3">
                   <Field label={t("注册邮箱")}>
                     <Select
@@ -608,7 +634,12 @@ function ServerFields({
           />
         </div>
       )}
-      <BillingFields values={form} set={set} date={{ key: "expiresAt", label: t("VPS 到期日") }} />
+      <BillingFields
+        values={form}
+        set={set}
+        date={{ key: "expiresAt", label: t("VPS 到期日") }}
+        vpsReminder
+      />
       <details className="rounded-xl border border-line p-3">
         <summary className="cursor-pointer text-meta font-medium">{t("更多信息（可选）")}</summary>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -878,6 +909,7 @@ function defaults(kind: AssetKind, existing: unknown): Record<string, string> {
         label: "",
         host: "",
         port: "22",
+        expiryReminderDays: "global",
         username: "root",
         os: "",
         region: "",

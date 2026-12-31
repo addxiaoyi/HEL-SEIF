@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://addxiaoyi.github.io/HEL-SEIF/">产品主页</a> ·
   <a href="https://addxiaoyi.github.io/HEL-SEIF/#download">下载最新版</a> ·
-  <a href="docs/USER-GUIDE.md">使用教程</a> ·
+  <a href="https://addxiaoyi.github.io/HEL-SEIF/guide.html">使用教程</a> ·
   <a href="docs/PRODUCT.md">产品介绍</a> ·
   <a href="docs/SECURITY.md">安全与备份</a> ·
   <a href="CHANGELOG.md">更新日志</a>
@@ -28,35 +28,48 @@ Helself 面向需要同时管理主机、域名、证书、邮箱、AI 订阅、
 
 ## 下载、安装与升级
 
-在[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download)选择适合你的 Windows x64 版本，也可以从 [GitHub 最新正式版](https://github.com/addxiaoyi/HEL-SEIF/releases/latest)直接下载。
+当前正式版为 **v1.17.17**。Windows x64 提供在线安装器、离线安装包和便携版。[官方下载区](https://addxiaoyi.github.io/HEL-SEIF/#download) · [GitHub 最新正式版](https://github.com/addxiaoyi/HEL-SEIF/releases/latest)
 
-| 下载选项 | 适用场景 |
-| --- | --- |
+| 下载选项   | 适用场景                                    |
+| ---------- | ------------------------------------------- |
 | 在线安装器 | 安装时可以访问 GitHub，由安装器下载完整程序 |
-| 离线安装包 | 提前下载完整程序，到目标电脑直接安装 |
-| 便携版 | 解压即用，资料保存在程序旁的 `data` 文件夹 |
+| 离线安装包 | 提前下载完整程序，到目标电脑直接安装        |
+| 便携版     | 解压即用，资料保存在程序旁的 `data` 文件夹  |
 
 安装前请用同版本的 `SHA256SUMS.txt` 核对下载文件，并查看 `WINDOWS-SIGNATURES.json`（如有）或发布说明中的签名状态。如果 Windows 提示未知发布者，请先确认下载来源和签名状态，再决定是否运行。
 
-**首次使用。** Windows 安装版自带运行环境。打开后创建本地主密码，添加一项资产并设置续费或检查日期。[使用教程](docs/USER-GUIDE.md)
+**首次使用。** Windows 安装版自带运行环境。打开后创建本地主密码，添加一项资产并设置续费或检查日期。[v1.17.17 使用教程](https://github.com/addxiaoyi/HEL-SEIF/blob/v1.17.17/docs/USER-GUIDE.md)
 
 **从旧版升级。** 支持应用内更新的安装版可在「设置 → 关于 → 软件更新」检查更新。已有密钥库可用原主密码解锁。[Windows 1.17.3 迁移指南](docs/WINDOWS-HISTORICAL-UPGRADE.md) · [个人资料与旧版数据](docs/MAIN-IDENTITY.md)
 
-**其他平台与扩展。** macOS 提供限期构建归档，Linux 打包记录见 v1.17.16 发布说明，Chrome / Edge 扩展需要与桌面版配对。[macOS 构建说明](docs/MAC-BUILD.md) · [Linux 打包记录](docs/releases/v1.17.16.md) · [浏览器扩展](docs/BROWSER-EXTENSION.md)
+**其他平台与扩展。** macOS 的 Intel x64 和 Apple Silicon ARM64 构建提供限期保留的未签名 Actions 归档。Linux 打包记录见 v1.17.16。Chrome / Edge 扩展与桌面版配对使用。[macOS 构建说明](docs/MAC-BUILD.md) · [Linux 打包记录](docs/releases/v1.17.16.md) · [浏览器扩展](docs/BROWSER-EXTENSION.md)
 
 ## 能用 Helself 做什么
 
 ![资产详情](site/detail.png)
 
-- 记录服务器、域名、证书、服务、邮箱、AI 订阅和网站账号，关联资产并查看关系图。
+- 记录服务器、域名、证书、服务、邮箱、AI 订阅和网站账号。批量整理标签与关联，在关系图中查看相连资料；资产详情可直接绑定已有文档。
 - 通过 SSH 使用终端、SFTP 和主机资源采集，跟踪端口、容器、服务状态及指标历史。
-- 管理续费与提醒，按资产类型浏览卡片或表格，并导出日历事项。
-- 编写或导入 Markdown 文档，搜索、阅读、关联资产并提取可审核的账号信息。
+- 从资产总览查看待办、近期续费和运维告警。为 VPS 设置独立到期提醒，在费用页查看月度续费预测、年度预算和已标记的支出，也可撤销误记的续费。
+- 编写或导入 Markdown 文档，关联资产并提取可审核的账号信息。
 - 通过 IMAP 阅读邮件、用 SMTP 发送邮件，按文件夹收纳邮箱并加密保存本机草稿。
 - 连接 AI 模型，使用本地知识库查找资料并查看回答来源。修改建议须经本人确认后保存。[连接模型](docs/USER-GUIDE.md#连接模型) · [查看 AI 订阅额度](docs/USER-GUIDE.md#查看-ai-订阅额度)
-- 通过浏览器助手迁移密码、选择填写账号，以及保存网页文档快照。
+- 通过 Chrome / Edge 浏览器助手迁移密码、选择填写账号和保存网页文档快照。
 
-更多界面截图在[界面一览](#界面一览)，功能细节见[产品介绍](docs/PRODUCT.md)。
+[界面一览](#界面一览) · [产品介绍](docs/PRODUCT.md)
+
+## 开发版进展
+
+开发工作区版本已更新为 **v1.17.18**，尚未正式发布。以下改进仍需随该版本完成发布。
+
+- **文档搜索。** 按 `Ctrl+K` 搜索标题和正文，支持中文短词。正文命中显示片段，选择结果即可打开文档。桌面版和自托管网页版均可使用。
+- **资产整理。** 切换筛选、分页或视图时保留选择，可核对已选资产后批量加标签或建立关联。保存常用筛选后，可恢复关键词、标签、状态及服务排序。
+- **依赖排查。** 从运维中心的异常记录打开「查看影响范围」，查看依赖该资产的服务和关联文档。关系图支持聚焦大图谱中的资产，也可分页查看画布外的条目。
+- **每日活动。** 按日期、类别和关键词筛选最近 90 天内的最多 3,000 条活动，可跳转到指定页，或将当前筛选的全部结果导出为 CSV。
+- **浏览器捕获。** 同一站点的待处理捕获会去重，重启桌面版后仍可继续处理。网页快照保存成功后，助手提供打开桌面文档的入口。
+- **自托管同步。** 工作区首次加载失败后可手动重试。加载成功后，隐藏标签页会暂停工作区轮询，回到页面时再检查更新。
+
+[开发版使用教程](docs/USER-GUIDE.md) · [v1.17.18 发布准备记录](docs/releases/v1.17.18.md)
 
 ## 桌面版与网页版
 
@@ -71,7 +84,7 @@ docker compose up -d
 docker compose logs helself
 ```
 
-日志会提示首次设置口令的入口。网页镜像支持 amd64 与 arm64。公网部署和升级说明见[网页版部署指南](docs/WEB.md)。桌面版与网页版配对及同步步骤见[同步协议说明](docs/SYNC.md)。
+日志会提示首次设置口令的入口。网页镜像支持 amd64 与 arm64。[网页版部署指南](docs/WEB.md) · [桌面版与网页版同步](docs/SYNC.md)
 
 ## 数据与安全
 
@@ -145,4 +158,4 @@ SSH 指标采集面向提供 /proc 的 Linux 主机。WHOIS 可能因注册局�
 
 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 提供发布说明与历史下载，[更新日志](CHANGELOG.md)汇总各版本的变化。
 
-**v1.17.17 已发布。** 此版更新应用图标和 Windows 在线安装器，将旧社区账号的可迁移资料保存在本机。Windows 安装器未签名，公开在线安装及从 v1.17.16 应用内升级均已通过验收。[v1.17.17 发布与验收记录](docs/releases/v1.17.17.md)
+**v1.17.17** 更新了应用图标和 Windows 在线安装器，并将旧社区账号中可迁移的资料保存在本机。Windows 安装器以未签名方式分发。公开在线安装和从 v1.17.16 应用内升级均已通过验收。[v1.17.17 发布与验收记录](docs/releases/v1.17.17.md)

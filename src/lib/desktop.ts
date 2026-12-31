@@ -217,7 +217,13 @@ export interface DesktopBridge {
     ): Promise<{ checkedAt: string; latencyMs: number | null; error: string }>;
   };
   usage: import("./usage").UsageBridge;
-  documents: import("./documents").DocumentsBridge;
+  documents: import("./documents").DocumentsBridge & {
+    onOpenRequested(
+      handler: (request: { token: string; id: string; sequence: number }) => void,
+    ): () => void;
+    readyToOpen(): Promise<{ requests: Array<{ token: string; id: string; sequence: number }> }>;
+    acknowledgeOpen(token: string): Promise<boolean>;
+  };
   extension: {
     status(): Promise<{
       running: boolean;
@@ -251,6 +257,7 @@ export interface DesktopBridge {
   };
   capture: {
     list(): Promise<Array<{ id: string; url: string; title: string }>>;
+    confirmSaved(id: string): Promise<void>;
     discard(id: string): Promise<void>;
     onChanged(handler: () => void): () => void;
   };

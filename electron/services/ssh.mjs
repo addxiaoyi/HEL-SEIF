@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import ssh2 from "ssh2";
 import { SftpService } from "./sftp.mjs";
-import { SERVICES_SCRIPT, SERVICES_TIMEOUT, parseServices } from "./service-monitor.mjs";
+import { SERVICES_SCRIPT, SERVICES_TIMEOUT, parseCompleteServiceScan } from "./service-monitor.mjs";
 
 const { Client } = ssh2;
 
@@ -330,7 +330,9 @@ export class SshManager {
       try {
         return {
           ...base,
-          services: parseServices(await this.#exec(client, SERVICES_SCRIPT, SERVICES_TIMEOUT)),
+          services: parseCompleteServiceScan(
+            await this.#exec(client, SERVICES_SCRIPT, SERVICES_TIMEOUT),
+          ),
         };
       } catch {
         return base;

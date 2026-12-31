@@ -1,3 +1,4 @@
+import { newId } from "@/lib/asset-types";
 import { CalendarCheck } from "lucide-react";
 import { toast } from "sonner";
 import type { RenewalEntry } from "../../electron/services/renewals.mjs";
@@ -40,44 +41,104 @@ export function MarkRenewedButton({
 
 function markRenewed(entry: RenewalEntry, step: NonNullable<ReturnType<typeof renewalStep>>) {
   const state = useAppStore.getState();
-  let undo: (() => void) | null = null;
+  let undo: (() => boolean) | null = null;
   if (entry.kind === "server") {
     const asset = state.servers.find((item) => item.id === entry.id);
     if (!asset) return;
     state.upsertServer({ ...asset, expiresAt: step.next });
-    undo = () => useAppStore.getState().upsertServer(asset);
+    undo = () => {
+      const current = useAppStore.getState().servers.find((item) => item.id === entry.id);
+      if (!current || current.expiresAt !== step.next) return false;
+      useAppStore.getState().upsertServer({ ...current, expiresAt: asset.expiresAt });
+      return true;
+    };
   } else if (entry.kind === "domain") {
     const asset = state.domains.find((item) => item.id === entry.id);
     if (!asset) return;
-    state.upsertDomain({ ...asset, expiresAt: step.next, status: expiryStatus(step.next) });
-    undo = () => useAppStore.getState().upsertDomain(asset);
+    const renewedStatus = expiryStatus(step.next);
+    state.upsertDomain({ ...asset, expiresAt: step.next, status: renewedStatus });
+    undo = () => {
+      const current = useAppStore.getState().domains.find((item) => item.id === entry.id);
+      if (!current || current.expiresAt !== step.next) return false;
+      useAppStore.getState().upsertDomain({
+        ...current,
+        expiresAt: asset.expiresAt,
+        status: current.status === renewedStatus ? asset.status : current.status,
+      });
+      return true;
+    };
   } else if (entry.kind === "service") {
     const asset = state.services.find((item) => item.id === entry.id);
     if (!asset) return;
     state.upsertService({ ...asset, expiresAt: step.next });
-    undo = () => useAppStore.getState().upsertService(asset);
+    undo = () => {
+      const current = useAppStore.getState().services.find((item) => item.id === entry.id);
+      if (!current || current.expiresAt !== step.next) return false;
+      useAppStore.getState().upsertService({ ...current, expiresAt: asset.expiresAt });
+      return true;
+    };
   } else if (entry.kind === "ai") {
     const asset = state.aiAssets.find((item) => item.id === entry.id);
     if (!asset || asset.oauthAccountId) return;
-    state.upsertAi({ ...asset, renewsAt: keepTime(asset.renewsAt, step.next) });
-    undo = () => useAppStore.getState().upsertAi(asset);
+    const renewedAt = keepTime(asset.renewsAt, step.next);
+    state.upsertAi({ ...asset, renewsAt: renewedAt });
+    undo = () => {
+      const current = useAppStore.getState().aiAssets.find((item) => item.id === entry.id);
+      if (!current || current.oauthAccountId || current.renewsAt !== renewedAt) return false;
+      useAppStore.getState().upsertAi({ ...current, renewsAt: asset.renewsAt });
+      return true;
+    };
   } else if (entry.kind === "phone") {
     const record = state.phoneNumbers.find((item) => item.id === entry.id);
     if (!record) return;
     state.upsertPhoneNumber({ ...record, expiresAt: step.next });
-    undo = () => useAppStore.getState().upsertPhoneNumber(record);
+    undo = () => {
+      const current = useAppStore.getState().phoneNumbers.find((item) => item.id === entry.id);
+      if (!current || current.expiresAt !== step.next) return false;
+      useAppStore.getState().upsertPhoneNumber({ ...current, expiresAt: record.expiresAt });
+      return true;
+    };
   }
   if (!undo) return;
   const restore = undo;
+  const renewalId = newId("renewal");
   state.log(
     t("已标记「{0}」续费，下次到期 {1}", entry.name, step.next),
     entry.kind === "phone" ? undefined : entry.kind,
+    {
+      renewalMark: { id: renewalId, kind: entry.kind, assetId: entry.id },
+      ...(entry.billing
+        ? {
+            renewal: {
+              id: renewalId,
+              amount: entry.billing.amount,
+              currency: entry.billing.currency,
+            },
+          }
+        : {}),
+    },
   );
   toast.success(t("已标记续费：下次到期 {0}", step.next), {
     action: {
       label: t("撤销"),
       onClick: () => {
-        restore();
+        const latestRenewal = useAppStore
+          .getState()
+          .activity.find(
+            ({ renewalMark }) =>
+              renewalMark?.kind === entry.kind && renewalMark.assetId === entry.id,
+          )?.renewalMark;
+        if (latestRenewal?.id !== renewalId || latestRenewal.undone || !restore()) {
+          toast.error(t("该续费记录已变化，无法撤销。"));
+          return;
+        }
+        useAppStore.setState((s) => ({
+          activity: s.activity.map((item) =>
+            item.renewalMark?.id === renewalId
+              ? { ...item, renewal: undefined, renewalMark: { ...latestRenewal, undone: true } }
+              : item,
+          ),
+        }));
         useAppStore.getState().log(t("撤销了「{0}」的续费标记", entry.name));
       },
     },

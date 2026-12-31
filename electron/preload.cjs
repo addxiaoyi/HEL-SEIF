@@ -99,13 +99,18 @@ contextBridge.exposeInMainWorld("sinan", {
   },
   documents: {
     onChanged: (handler) => on("documents:changed", handler),
+    onOpenRequested: (handler) => on("documents:open-requested", handler),
+    readyToOpen: () => unwrap(ipcRenderer.invoke("documents:open-ready")),
+    acknowledgeOpen: (token) => unwrap(ipcRenderer.invoke("documents:open-acknowledge", token)),
     list: () => unwrap(ipcRenderer.invoke("documents:list")),
+    search: (query) => unwrap(ipcRenderer.invoke("documents:search", query)),
     get: (id) => unwrap(ipcRenderer.invoke("documents:get", id)),
     save: (doc, options) => unwrap(ipcRenderer.invoke("documents:save", doc, options)),
     remove: (id) => unwrap(ipcRenderer.invoke("documents:remove", id)),
   },
   capture: {
     list: () => unwrap(ipcRenderer.invoke("capture:list")),
+    confirmSaved: (id) => unwrap(ipcRenderer.invoke("capture:confirm-saved", id)),
     discard: (id) => unwrap(ipcRenderer.invoke("capture:discard", id)),
     onChanged: (handler) => on("capture:changed", handler),
   },

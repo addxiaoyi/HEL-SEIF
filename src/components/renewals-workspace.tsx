@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState, type MouseEvent } from "react";
 import {
   CalendarArrowDown,
   CalendarCheck2,
@@ -23,7 +23,9 @@ import {
 } from "../../electron/services/renewals.mjs";
 import { createCalendar } from "@/lib/operations";
 import { formatBilling, formatMoney } from "@/lib/billing";
+import { expiryReminderLabel } from "@/lib/reminder-labels";
 import { useAppStore } from "@/lib/store";
+import { useLocalDay } from "@/lib/use-local-day";
 import { useSettings } from "@/lib/settings";
 import { t, intlLocale } from "@/lib/i18n";
 import { KIND_LABEL } from "@/lib/status";
@@ -31,6 +33,7 @@ import { cn, downloadText } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { MarkRenewedButton } from "./mark-renewed";
 import { RemindersSection } from "./reminders-section";
+import { ForecastPanel } from "./forecast-panel";
 import { DepthHero, PageSection } from "./ui/page";
 import { Input } from "./ui/input";
 
@@ -38,6 +41,14 @@ const WINDOWS = [30, 90] as const;
 const CURRENCY_LABEL: Record<BillingCurrency, string> = { CNY: "人民币", USD: "美元" };
 
 const kindLabel = (kind: RenewalKind) => t(kind === "phone" ? "号码" : KIND_LABEL[kind]);
+
+function jumpToSection(event: MouseEvent<HTMLButtonElement>) {
+  const id = event.currentTarget.getAttribute("aria-controls");
+  if (!id) return;
+  const section = document.getElementById(id);
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({ block: "start" });
+}
 
 export function RenewalsWorkspace() {
   const snapshot = useAppStore(
@@ -52,19 +63,47 @@ export function RenewalsWorkspace() {
   );
   const [withinDays, setWithinDays] = useState<(typeof WINDOWS)[number]>(30);
   const summary = useMemo(() => spendSummary(snapshot), [snapshot]);
-  const timeline = useMemo(() => renewalTimeline(snapshot, { withinDays }), [snapshot, withinDays]);
+  const today = useLocalDay();
+  const hydrated = useAppStore((state) => state.hydrated);
+  const timeline = useMemo(
+    () => renewalTimeline(snapshot, { withinDays, now: new Date(today + "T12:00:00") }),
+    [snapshot, withinDays, today],
+  );
   const due = timeline.filter((entry) => entry.days >= 0).length;
+  const sectionId = useId();
+  const spendId = `${sectionId}-spend`;
+  const forecastId = `${sectionId}-forecast`;
+  const calendarId = `${sectionId}-calendar`;
+  const timelineId = `${sectionId}-timeline`;
+  const remindersId = `${sectionId}-reminders`;
+  const sections = [
+    ...(hydrated ? [[forecastId, "续费预测"] as const] : []),
+    [spendId, "费用概览"],
+    [calendarId, "续费日历"],
+    [timelineId, "到期时间线"],
+    ...(hydrated ? [[remindersId, "备忘提醒"] as const] : []),
+  ] as const;
   return (
-    <div className="overview-layout page-stagger">
-      <SpendHero summary={summary} due={due} withinDays={withinDays} />
-      <RemindersSection />
-      <RenewalCalendar snapshot={snapshot} />
+    <div className="renewals-workspace overview-layout page-stagger">
+      <SpendHero id={spendId} summary={summary} due={due} withinDays={withinDays} />
+      <nav className="renewals-section-links" aria-label={t("费用与续费版块")}>
+        {sections.map(([id, label]) => (
+          <Button key={id} size="sm" variant="ghost" aria-controls={id} onClick={jumpToSection}>
+            {t(label)}
+          </Button>
+        ))}
+      </nav>
+      <ForecastPanel id={forecastId} snapshot={snapshot} />
+      <RemindersSection sectionId={remindersId} />
+      <RenewalCalendar sectionId={calendarId} snapshot={snapshot} />
       <PageSection
+        id={timelineId}
+        tabIndex={-1}
         title={t("到期时间线")}
         description={t("未来 {0} 天内到期的资产，以及近 30 天已过期的。", withinDays)}
         aria-label={t("到期时间线")}
         action={
-          <div className="flex items-center gap-2">
+          <div className="renewal-actions">
             <div className="segmented" role="group" aria-label={t("时间范围")}>
               {WINDOWS.map((days) => (
                 <button
@@ -117,10 +156,12 @@ export function RenewalsWorkspace() {
 
 /** 费用概览：景深头图，浮层里是各币种的月度与年度支出。 */
 function SpendHero({
+  id,
   summary,
   due,
   withinDays,
 }: {
+  id: string;
   summary: ReturnType<typeof spendSummary>;
   due: number;
   withinDays: number;
@@ -140,7 +181,7 @@ function SpendHero({
       description={t("年付按 12 个月摊到每月，月付乘 12 计入全年；一次性费用单列。")}
       actions={<RateInput />}
     >
-      <section className="hero-stats" aria-label={t("费用概览")}>
+      <section id={id} tabIndex={-1} className="hero-stats" aria-label={t("费用概览")}>
         {currencies.map((currency) => {
           const totals = summary.byCurrency[currency];
           return (
@@ -312,6 +353,9 @@ function TimelineRow({ entry, projected = false }: { entry: RenewalEntry; projec
           <span className="mt-1 block truncate text-sm text-muted">
             {kindLabel(entry.kind)}
             {entry.billing ? ` · ${formatBilling(entry.billing)}` : ""}
+            {entry.kind === "server" &&
+              !projected &&
+              ` · ${expiryReminderLabel(entry.expiryReminderDays)}`}
             {projected && <span className="calendar-projected">{t("按周期推算")}</span>}
           </span>
         </span>
@@ -356,22 +400,42 @@ function monthGrid(month: string) {
  * 续费日历：月视图里每天列出到期和按周期推算的续费，右侧是所选日期的事项。
  * 周一开头，固定 6 行，切换月份时整页从切换方向滑入。
  */
-function RenewalCalendar({ snapshot }: { snapshot: Parameters<typeof renewalCalendar>[0] }) {
-  const today = dayKey(new Date());
-  const [month, setMonth] = useState(() => today.slice(0, 7));
-  const [selected, setSelected] = useState(today);
-  const [direction, setDirection] = useState<"next" | "prev">("next");
+function RenewalCalendar({
+  snapshot,
+  sectionId,
+}: {
+  snapshot: Parameters<typeof renewalCalendar>[0];
+  sectionId: string;
+}) {
+  const today = useLocalDay();
+  const [{ day: selected, direction }, setSelection] = useState<{
+    day: string;
+    direction: "next" | "prev";
+  }>({ day: today, direction: "next" });
+  const month = selected.slice(0, 7);
   const [year, monthIndex] = month.split("-").map(Number);
   const first = new Date(year, monthIndex - 1, 1);
   const days = useMemo(() => monthGrid(month), [month]);
   const entries = useMemo(
-    () => renewalCalendar(snapshot, { from: days[0], to: days[41] }),
-    [snapshot, days],
+    () =>
+      renewalCalendar(snapshot, {
+        from: days[0],
+        to: days[41],
+        now: new Date(today + "T12:00:00"),
+      }),
+    [snapshot, days, today],
   );
-  const byDay = new Map<string, CalendarEntry[]>();
-  for (const entry of entries) byDay.set(entry.date, [...(byDay.get(entry.date) ?? []), entry]);
-  const inMonth = entries.filter((entry) => entry.date.startsWith(month));
-  const monthDue = dueTotals(inMonth);
+  const { byDay, monthCount, monthDue } = useMemo(() => {
+    const byDay = new Map<string, CalendarEntry[]>();
+    const inMonth: CalendarEntry[] = [];
+    for (const entry of entries) {
+      const daily = byDay.get(entry.date);
+      if (daily) daily.push(entry);
+      else byDay.set(entry.date, [entry]);
+      if (entry.date.startsWith(month)) inMonth.push(entry);
+    }
+    return { byDay, monthCount: inMonth.length, monthDue: dueTotals(inMonth) };
+  }, [entries, month]);
   const monthText = (["CNY", "USD"] as const)
     .filter((currency) => monthDue[currency] > 0)
     .map((currency) => formatMoney(monthDue[currency], currency))
@@ -379,25 +443,42 @@ function RenewalCalendar({ snapshot }: { snapshot: Parameters<typeof renewalCale
   const weekdays = Array.from({ length: 7 }, (_, i) =>
     new Intl.DateTimeFormat(intlLocale(), { weekday: "narrow" }).format(new Date(2024, 0, 1 + i)),
   );
-  const shift = (delta: number) => {
-    const next = new Date(year, monthIndex - 1 + delta, 1);
-    setDirection(delta > 0 ? "next" : "prev");
-    setMonth(dayKey(next).slice(0, 7));
-  };
-  const goToday = () => {
-    setDirection(today.slice(0, 7) < month ? "prev" : "next");
-    setMonth(today.slice(0, 7));
-    setSelected(today);
-  };
+
+  function shiftMonth(delta: -1 | 1) {
+    setSelection(({ day }) => {
+      const [year, month, dayOfMonth] = day.split("-").map(Number);
+      const targetMonth = month - 1 + delta;
+      const lastDay = new Date(year, targetMonth + 1, 0).getDate();
+      return {
+        day: dayKey(new Date(year, targetMonth, Math.min(dayOfMonth, lastDay))),
+        direction: delta < 0 ? "prev" : "next",
+      };
+    });
+  }
+
+  function selectDay(day: string) {
+    setSelection((current) => {
+      if (day === current.day) return current;
+      const sameMonth = day.slice(0, 7) === current.day.slice(0, 7);
+      const direction = day < current.day ? "prev" : "next";
+      return { day, direction: sameMonth ? current.direction : direction };
+    });
+  }
+
+  const goPreviousMonth = () => shiftMonth(-1);
+  const goNextMonth = () => shiftMonth(1);
+  const goToday = () => selectDay(today);
   const agenda = byDay.get(selected) ?? [];
   const selectedDate = new Date(`${selected}T12:00:00`);
 
   return (
     <PageSection
+      id={sectionId}
+      tabIndex={-1}
       title={t("续费日历")}
       description={
         monthText
-          ? t("本月 {0} 项续费，合计 {1}。", inMonth.length, monthText)
+          ? t("本月 {0} 项续费，合计 {1}。", monthCount, monthText)
           : t("到期日与按月付、年付推算的续费日；点日期查看当天事项。")
       }
       aria-label={t("续费日历")}
@@ -408,7 +489,7 @@ function RenewalCalendar({ snapshot }: { snapshot: Parameters<typeof renewalCale
             size="icon-sm"
             aria-label={t("上个月")}
             title={t("上个月")}
-            onClick={() => shift(-1)}
+            onClick={goPreviousMonth}
           >
             <ChevronLeft className="size-4" />
           </Button>
@@ -422,7 +503,7 @@ function RenewalCalendar({ snapshot }: { snapshot: Parameters<typeof renewalCale
             size="icon-sm"
             aria-label={t("下个月")}
             title={t("下个月")}
-            onClick={() => shift(1)}
+            onClick={goNextMonth}
           >
             <ChevronRight className="size-4" />
           </Button>
@@ -444,6 +525,7 @@ function RenewalCalendar({ snapshot }: { snapshot: Parameters<typeof renewalCale
               const items = byDay.get(day) ?? [];
               const overdue = items.some((x) => x.days < 0 && !x.projected);
               const soon = items.some((x) => x.days >= 0 && x.days <= 7);
+              const chooseDay = () => selectDay(day);
               return (
                 <button
                   key={day}
@@ -454,10 +536,7 @@ function RenewalCalendar({ snapshot }: { snapshot: Parameters<typeof renewalCale
                   aria-pressed={day === selected}
                   data-tone={overdue ? "overdue" : soon ? "soon" : undefined}
                   aria-label={items.length ? t("{0}，{1} 项续费", day, items.length) : day}
-                  onClick={() => {
-                    setSelected(day);
-                    if (!day.startsWith(month)) shift(day < month ? -1 : 1);
-                  }}
+                  onClick={chooseDay}
                 >
                   <span className="calendar-day-number">{Number(day.slice(8))}</span>
                   {items.length > 0 && (

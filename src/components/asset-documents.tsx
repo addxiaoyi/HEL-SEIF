@@ -2,17 +2,21 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, FileText, Link2, Unlink } from "lucide-react";
 import { toast } from "sonner";
 import { useDocuments } from "@/lib/documents";
+import { updateDocumentBinding } from "@/lib/resource-relation-actions";
 import { refKey, type AssetRef } from "@/lib/operations";
 import { useAppStore } from "@/lib/store";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { t } from "@/lib/i18n";
 const fail = (e: unknown) => toast.error(String(e));
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 export function AssetDocuments({ asset }: { asset: AssetRef }) {
   const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [choosing, setChoosing] = useState(false);
   const [query, setQuery] = useState("");
   const list = useDocuments((s) => s.list);
+  const loaded = useDocuments((s) => s.loaded);
   const load = useDocuments((s) => s.load);
   const account = useAppStore((s) =>
     asset.kind === "secret"
@@ -20,16 +24,26 @@ export function AssetDocuments({ asset }: { asset: AssetRef }) {
       : undefined,
   );
   useEffect(() => {
-    void load().catch(fail);
-  }, [load]);
+    let active = true;
+    if (loaded) return;
+    void load().then(
+      () => active && setLoadError(""),
+      (error: unknown) => active && setLoadError(messageOf(error)),
+    );
+    return () => {
+      active = false;
+    };
+  }, [load, loaded]);
   const bound = useMemo(
     () => list.filter((doc) => doc.bindings.some((ref) => refKey(ref) === refKey(asset))),
     [list, asset],
   );
-  const available = list.filter(
-    (doc) =>
-      !bound.some((item) => item.id === doc.id) &&
-      doc.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
+  const boundIds = useMemo(() => new Set(bound.map(({ id }) => id)), [bound]);
+  const search = query.trim().toLocaleLowerCase();
+  const available = useMemo(
+    () =>
+      list.filter((doc) => !boundIds.has(doc.id) && doc.title.toLocaleLowerCase().includes(search)),
+    [boundIds, list, search],
   );
   async function enter(id?: string) {
     if (busy) return;
@@ -58,14 +72,7 @@ export function AssetDocuments({ asset }: { asset: AssetRef }) {
     if (busy) return;
     setBusy(true);
     try {
-      // 复用文档草稿与保存队列，避免覆盖用户尚未落盘的正文。
-      await useDocuments.getState().open(id);
-      const state = useDocuments.getState();
-      const doc = state.drafts[id];
-      const bindings = doc.bindings.filter((ref) => refKey(ref) !== refKey(asset));
-      if (linked) bindings.push({ kind: asset.kind, id: asset.id });
-      state.change({ ...doc, bindings });
-      await useDocuments.getState().flush(id);
+      await updateDocumentBinding(id, asset, linked);
       setChoosing(false);
       setQuery("");
       toast.success(t(linked ? "已关联文档" : "已解除关联，文档仍保留"));
@@ -132,6 +139,27 @@ export function AssetDocuments({ asset }: { asset: AssetRef }) {
           </div>
           <Button size="sm" variant="ghost" onClick={() => setChoosing(false)}>
             {t("取消")}
+          </Button>
+        </div>
+      )}
+      {!loaded && !loadError && (
+        <p className="py-2 text-xs text-muted" role="status">
+          {t("正在读取文档列表…")}
+        </p>
+      )}
+      {loadError && (
+        <div className="flex flex-wrap items-center gap-2 py-2" role="alert">
+          <p className="text-xs text-crit">{loadError}</p>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setLoadError("");
+              void load().catch((error: unknown) => setLoadError(messageOf(error)));
+            }}
+          >
+            {t("重试")}
           </Button>
         </div>
       )}

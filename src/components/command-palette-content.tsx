@@ -2,6 +2,7 @@ import { Command } from "cmdk";
 import {
   Bot,
   CalendarDays,
+  FileText,
   Keyboard,
   Phone,
   Settings2,
@@ -17,8 +18,10 @@ import {
   Tag,
   type LucideIcon,
 } from "lucide-react";
-import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { commandResults } from "@/lib/command-results.mjs";
+import { findDocuments, useDocuments, type DocumentSearch } from "@/lib/documents";
 import { NAV_ALL as NAV } from "./web-nav";
 import { useAppStore } from "@/lib/store";
 import { KIND_LABEL } from "@/lib/status";
@@ -54,9 +57,51 @@ interface Section {
   entries: Entry[];
 }
 
+type DocumentLookup = { query: string; search: DocumentSearch | null };
+const DOCUMENT_QUERY_DELAY_MS = 180;
+const DOCUMENT_QUERY_LIMIT = 256;
+
+function useDocumentLookup(query: string) {
+  const [lookup, setLookup] = useState<DocumentLookup | null>(null);
+  useEffect(() => {
+    if (!query) {
+      setLookup(null);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void findDocuments(query).then(
+        (search) => {
+          if (active) setLookup({ query, search });
+        },
+        (error: unknown) => {
+          if (!active) return;
+          console.error("Document search failed", error);
+          setLookup({ query, search: null });
+        },
+      );
+    }, DOCUMENT_QUERY_DELAY_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
+  const current = query && lookup?.query === query ? lookup : null;
+  return {
+    search: current?.search,
+    failed: Boolean(current && !current.search),
+    pending: Boolean(query && !current),
+  };
+}
+
 export default function Palette({ shown, onClose }: { shown: boolean; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
+  const {
+    search: documents,
+    pending: searchingDocuments,
+    failed: documentSearchFailed,
+  } = useDocumentLookup(query.trim());
   const setView = useAppStore((s) => s.setView);
   const focusTag = useAppStore((s) => s.focusTag);
   const openSsh = useAppStore((s) => s.openSsh);
@@ -282,6 +327,22 @@ export default function Palette({ shown, onClose }: { shown: boolean; onClose: (
   ]);
 
   const results = useMemo(() => commandResults(sections, deferredQuery), [sections, deferredQuery]);
+  const [openingDocument, setOpeningDocument] = useState(false);
+  const found = results.total + (documents?.total ?? 0);
+  const shownCount = results.shown + (documents?.matches.length ?? 0);
+  const openDocument = async (id: string) => {
+    if (openingDocument) return;
+    setOpeningDocument(true);
+    try {
+      await useDocuments.getState().open(id);
+      setView("docs");
+      onClose();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("无法打开文档，请重试。"));
+    } finally {
+      setOpeningDocument(false);
+    }
+  };
   return (
     <div className="fixed inset-0 z-50">
       <button
@@ -299,19 +360,42 @@ export default function Palette({ shown, onClose }: { shown: boolean; onClose: (
       >
         <Command.Input
           autoFocus
-          aria-label={t("搜索资产与操作")}
+          aria-label={t("搜索资产、文档与操作")}
+          maxLength={DOCUMENT_QUERY_LIMIT}
           value={query}
           onValueChange={setQuery}
-          placeholder={t("搜索号码、资产、标签或页面…")}
+          placeholder={t("搜索资产、文档正文、标签或操作…")}
           className="h-13 w-full shrink-0 border-b border-line bg-transparent px-4 text-body outline-none placeholder:text-subtle"
         />
         <Command.List
-          aria-busy={query !== deferredQuery}
+          aria-busy={query !== deferredQuery || searchingDocuments || openingDocument}
           className="min-h-0 flex-1 overflow-y-auto p-2"
         >
-          <Command.Empty className="px-3 py-10 text-center text-meta text-muted">
-            {t("没有匹配项")}
-          </Command.Empty>
+          {!searchingDocuments && !documentSearchFailed && (
+            <Command.Empty className="px-3 py-10 text-center text-meta text-muted">
+              {t("没有匹配项")}
+            </Command.Empty>
+          )}
+          {Boolean(documents?.matches.length) && (
+            <Command.Group heading={t("文档资产")} className="cmd-group">
+              {documents?.matches.map((doc) => (
+                <Item
+                  key={doc.id}
+                  value={`document:${doc.id}`}
+                  disabled={openingDocument}
+                  onSelect={() => void openDocument(doc.id)}
+                >
+                  <FileText className="size-4 shrink-0 text-subtle" aria-hidden="true" />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate">{doc.title}</span>
+                    {doc.snippet && (
+                      <span className="truncate text-2xs text-subtle">{doc.snippet}</span>
+                    )}
+                  </span>
+                </Item>
+              ))}
+            </Command.Group>
+          )}
           {results.sections.map((section) => (
             <Command.Group key={section.heading} heading={section.heading} className="cmd-group">
               {section.entries.map((entry) => (
@@ -333,9 +417,14 @@ export default function Palette({ shown, onClose }: { shown: boolean; onClose: (
             </Command.Group>
           ))}
         </Command.List>
-        {results.total > results.shown && (
+        {(searchingDocuments || documentSearchFailed) && (
           <p className="border-t border-line px-4 py-2 text-2xs text-muted" role="status">
-            {t("显示前 {0} 项，共 {1} 项；继续输入可缩小范围。", results.shown, results.total)}
+            {t(searchingDocuments ? "正在搜索文档正文…" : "文档搜索暂不可用，请重试。")}
+          </p>
+        )}
+        {found > shownCount && (
+          <p className="border-t border-line px-4 py-2 text-2xs text-muted" role="status">
+            {t("显示前 {0} 项，共 {1} 项；继续输入可缩小范围。", shownCount, found)}
           </p>
         )}
         <footer className="flex shrink-0 items-center gap-4 border-t border-line px-4 py-2 text-2xs text-subtle">
@@ -366,15 +455,18 @@ function Key({ children }: { children: ReactNode }) {
 function Item({
   value,
   children,
+  disabled,
   onSelect,
 }: {
   value: string;
   children: ReactNode;
+  disabled?: boolean;
   onSelect: () => void;
 }) {
   return (
     <Command.Item
       value={value}
+      disabled={disabled}
       onSelect={onSelect}
       className="flex h-10 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-meta transition-colors duration-150 ease-out data-[selected=true]:bg-line"
     >

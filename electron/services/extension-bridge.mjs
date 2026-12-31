@@ -171,9 +171,18 @@ export class ExtensionBridge {
   #pairRate = { startedAt: 0, count: 0 };
   #accounts;
   #saveDocument;
+  #openDocument;
   #selections = new Map();
 
-  constructor({ isUnlocked, onCapture, onChange, accounts, saveDocument, port = DEFAULT_PORT }) {
+  constructor({
+    isUnlocked,
+    onCapture,
+    onChange,
+    accounts,
+    saveDocument,
+    openDocument,
+    port = DEFAULT_PORT,
+  }) {
     if (typeof isUnlocked !== "function") throw new TypeError("需要提供密钥库状态检查函数。");
     if (!Number.isInteger(port) || port < 0 || port > 65535)
       throw new TypeError("本机连接端口不正确。");
@@ -182,6 +191,7 @@ export class ExtensionBridge {
     this.#onChange = onChange;
     this.#accounts = accounts;
     this.#saveDocument = saveDocument;
+    this.#openDocument = openDocument;
     this.#configuredPort = port;
     this.#port = port;
   }
@@ -481,6 +491,7 @@ export class ExtensionBridge {
           "/v1/accounts/fill",
           "/v1/accounts/save",
           "/v1/documents",
+          "/v1/documents/open",
         ].includes(route)
       )
         throw new RequestError(404, "接口不存在。");
@@ -619,7 +630,11 @@ export class ExtensionBridge {
           assertCurrent,
         );
         assertCurrent();
-        this.#respond(response, 201, { id: result.id, status: result.status });
+        this.#respond(response, 201, {
+          id: result.id,
+          status: result.status,
+          canOpen: result.canOpen === true,
+        });
         return;
       }
       if (route === "/v1/documents") {
@@ -637,7 +652,20 @@ export class ExtensionBridge {
         if (!this.#saveDocument) throw new RequestError(503, "请升级桌面端后保存文档。");
         const result = await this.#saveDocument(value, assertCurrent);
         assertCurrent();
-        this.#respond(response, 201, { id: result.id, status: result.status });
+        this.#respond(response, 201, {
+          id: result.id,
+          status: result.status,
+          canOpen: result.canOpen === true,
+        });
+        return;
+      }
+      if (route === "/v1/documents/open") {
+        if (!objectWithKeys(value, ["id"]) || typeof value.id !== "string")
+          throw new RequestError(400, "文档标识无效。");
+        if (!this.#openDocument) throw new RequestError(503, "请升级桌面端后使用打开文档功能。");
+        const result = await this.#openDocument(value.id, assertCurrent);
+        assertCurrent();
+        this.#respond(response, 202, { id: result.id, status: "opening" });
         return;
       }
       const capture = normalizeCredentialCapture(value);

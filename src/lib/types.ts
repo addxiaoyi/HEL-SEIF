@@ -159,6 +159,8 @@ export interface Server extends ProbeMeta, Taggable {
   customSecrets?: BoundSecretItem[];
   /** VPS 到期日 YYYY-MM-DD。 */
   expiresAt?: string;
+  /** 缺省沿用全局提醒窗口；0 表示到期当天。 */
+  expiryReminderDays?: number | "off";
   billing?: Billing;
   /** 最近一次采集到的监听端口与 Docker 容器。 */
   serviceScan?: import("./server-services").ServerServices;
@@ -251,6 +253,15 @@ export interface Certificate extends ProbeMeta, Taggable {
 }
 
 export interface ActivityItem {
+  renewalMark?: {
+    id: string;
+    kind: import("../../electron/services/renewals.mjs").RenewalKind;
+    assetId: string;
+    undone?: true;
+  };
+  renewal?: { id: string; amount: number; currency: BillingCurrency };
+  incident?: "warning" | "offline" | "recovered";
+  asset?: { kind: AssetKind; id: string };
   id: string;
   at: string;
   text: string;

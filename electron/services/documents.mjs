@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { inspectRaster } from "./image-data.mjs";
 import { markdownContent } from "./document-markdown.mjs";
 import { DocumentConflictError, documentRevision } from "./document-revision.mjs";
+import { indexDocument, searchDocuments, documentSearchQuery } from "./document-search.mjs";
 
 export { DocumentConflictError, documentRevision } from "./document-revision.mjs";
 
@@ -186,6 +187,8 @@ export class DocumentsStore {
   #directory;
   #queue = Promise.resolve();
   #metadata = new Map();
+  #summaries = new Map();
+  #searchIndex = new Map();
   #metadataLimit;
   #readMetadataFile;
   constructor(directory, { metadataLimit = METADATA_LIMIT, readMetadataFile = readFile } = {}) {
@@ -246,7 +249,81 @@ export class DocumentsStore {
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(names.length, METADATA_SCAN_CONCURRENCY) }, scan));
+    await Promise.all(
+      Array.from({ length: Math.min(names.length, METADATA_SCAN_CONCURRENCY) }, scan),
+    );
+    if (failed) throw failed;
+    return entries.filter(Boolean);
+  }
+  async #readProjection(name, cache, make) {
+    const id = name.slice(0, -5);
+    const path = this.#path(id);
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const before = await lstat(path, { bigint: true });
+        if (!before.isFile()) {
+          cache.delete(id);
+          return null;
+        }
+        const cached = cache.get(id);
+        if (cached && sameFileVersion(before, cached.version)) return cached.value;
+        if (before.size > 64n * 1024n * 1024n) throw new Error("文档文件过大");
+        const raw = await readFile(path, "utf8");
+        if (raw.length > 16 * 1024 * 1024 + 4096) throw new Error("文档文件过大");
+        const value = make(JSON.parse(raw), id);
+        const after = await lstat(path, { bigint: true });
+        if (after.isFile() && sameFileVersion(after, before)) {
+          cache.set(id, { version: fileVersion(after), value });
+          return value;
+        }
+      }
+      throw new Error("文档正在被外部程序持续修改");
+    } catch (error) {
+      cache.delete(id);
+      if (error.code === "ENOENT") return null;
+      throw new Error("无法读取工作区文档，请检查本机文档文件。", { cause: error });
+    }
+  }
+  async #readSummary(name) {
+    return this.#readProjection(name, this.#summaries, (value, id) => {
+      if (!value || value.id !== id) throw new Error("文档标识与文件名不一致");
+      const doc = {
+        ...normalizeDocument(value),
+        createdAt: value.createdAt,
+        updatedAt: value.updatedAt,
+      };
+      return documentSummary(doc);
+    });
+  }
+  async #readSearchEntry(name) {
+    return this.#readProjection(name, this.#searchIndex, (value, id) => {
+      if (!value || value.id !== id) throw new Error("文档标识与文件名不一致");
+      const doc = normalizeDocument(value);
+      return indexDocument({
+        id,
+        title: doc.title,
+        content: doc.content,
+        updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : "",
+      });
+    });
+  }
+  async #scanProjections(names, read) {
+    const entries = Array(names.length);
+    let cursor = 0;
+    let failed;
+    const scan = async () => {
+      while (!failed && cursor < names.length) {
+        const index = cursor++;
+        try {
+          entries[index] = await read(names[index]);
+        } catch (error) {
+          failed ??= error;
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(names.length, METADATA_SCAN_CONCURRENCY) }, scan),
+    );
     if (failed) throw failed;
     return entries.filter(Boolean);
   }
@@ -259,10 +336,28 @@ export class DocumentsStore {
       if (error.code === "ENOENT") return [];
       throw error;
     }
-    const result = [];
-    for (const name of names.filter((n) => /^doc-[a-zA-Z0-9-]{1,80}\.json$/.test(n)))
-      result.push(documentSummary(await this.get(name.slice(0, -5))));
-    return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const documents = await this.#scanProjections(
+      names.filter((n) => /^doc-[a-zA-Z0-9-]{1,80}\.json$/.test(n)),
+      (name) => this.#readSummary(name),
+    );
+    documents.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return structuredClone(documents);
+  }
+  async search(query) {
+    const needle = documentSearchQuery(query);
+    if (!needle) return { matches: [], total: 0 };
+    await this.#queue;
+    let names;
+    try {
+      names = (await readdir(this.#directory)).filter((name) =>
+        /^doc-[a-zA-Z0-9-]{1,80}\.json$/.test(name),
+      );
+    } catch (error) {
+      if (error.code === "ENOENT") return { matches: [], total: 0 };
+      throw error;
+    }
+    const entries = await this.#scanProjections(names, (name) => this.#readSearchEntry(name));
+    return searchDocuments(entries, needle);
   }
   listMetadata() {
     // 与保存、删除共用队列，避免异步冷读把已失效的元信息重新写回缓存。
@@ -346,6 +441,8 @@ export class DocumentsStore {
         throw error;
       }
       this.#metadata.delete(clean.id);
+      this.#summaries.delete(clean.id);
+      this.#searchIndex.delete(clean.id);
       return { ...doc, revision: documentRevision(doc) };
     });
     this.#queue = job.catch(() => {});
@@ -355,6 +452,8 @@ export class DocumentsStore {
     const path = this.#path(id);
     const job = this.#queue.then(async () => {
       this.#metadata.delete(id);
+      this.#summaries.delete(id);
+      this.#searchIndex.delete(id);
       await unlink(path);
     });
     this.#queue = job.catch(() => {});

@@ -44,7 +44,12 @@ type BarShapeProps = Record<string, unknown> & { index?: number };
  * 柱子从基线依次长出：每根柱子包一层只做 CSS 动画的 <g>，按序号错开起点。
  * 动画只在挂载时播放一次，采集更新数值时柱高直接变化，不会反复闪动。
  */
-function RiseBar({ index = 0, delay = 0, axis = "y", ...props }: BarShapeProps & { delay?: number; axis?: "x" | "y" }) {
+function RiseBar({
+  index = 0,
+  delay = 0,
+  axis = "y",
+  ...props
+}: BarShapeProps & { delay?: number; axis?: "x" | "y" }) {
   return (
     <g
       className={axis === "y" ? "usage-bar-rise" : "usage-bar-grow"}
@@ -60,7 +65,9 @@ function EmptyChart({ unknown = false, quota = false }: { unknown?: boolean; quo
     <div className="usage-chart-empty">
       <BarChart3 size={24} />
       <strong>
-        {t(unknown ? "尚无可确认的数值" : quota ? "订阅账号还没有返回额度" : "当前范围暂无图表数据")}
+        {t(
+          unknown ? "尚无可确认的数值" : quota ? "订阅账号还没有返回额度" : "当前范围暂无图表数据",
+        )}
       </strong>
       <p>
         {t(
@@ -138,7 +145,7 @@ export function UsageCharts({
     () => buildUsageChart(rows, quota ? "api" : current, group),
     [rows, current, group, quota],
   );
-  const quotas = useMemo(() => buildQuotaChart(rows), [rows]);
+  const quotas = useMemo(() => (current === "quota" ? buildQuotaChart(rows) : []), [rows, current]);
   const selectedQuota = quotas.find((item) => item.id === quotaId) ?? quotas[0];
   const quotaDaily = selectedQuota?.daily ?? [];
   const smallPoints = quota ? [] : smallUsagePoints(chart.daily);
@@ -340,10 +347,7 @@ export function UsageCharts({
               </ResponsiveContainer>
             </div>
           ) : (
-            <EmptyChart
-              quota={quota}
-              unknown={quota ? quotaDaily.length > 0 : chart.unknown > 0}
-            />
+            <EmptyChart quota={quota} unknown={quota ? quotaDaily.length > 0 : chart.unknown > 0} />
           )}
           {today && today.total != null && (
             <div

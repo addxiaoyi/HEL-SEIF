@@ -141,9 +141,19 @@ try {
       (await query({})).filter((tab) => tab.url?.startsWith(base));
   }, fixtureBase);
   await popup.goto(`chrome-extension://${id}/popup.html`);
+  await popup.getByText("尚未连接桌面端", { exact: true }).waitFor();
   await popup.getByLabel("桌面配对码").fill(bridge.beginPairing().code);
   await popup.getByRole("button", { name: "连接", exact: true }).click();
-  await popup.getByText("已连接本机Helself", { exact: true }).waitFor();
+  try {
+    await popup.getByText("已连接本机Helself", { exact: true }).waitFor();
+  } catch (error) {
+    console.error({
+      connection: await popup.locator("#connection-state").textContent(),
+      status: await popup.locator("#status").textContent(),
+      pageErrors,
+    });
+    throw error;
+  }
   try {
     await popup.locator(".saved-account").first().waitFor({ timeout: 10000 });
   } catch (error) {

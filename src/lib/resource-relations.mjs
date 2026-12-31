@@ -3,7 +3,7 @@
 /** @typedef {import('./documents').DocumentSummary} DocumentSummary */
 /** @typedef {{kind: import('./types').AssetKind | 'document', id: string}} ResourceRef */
 /** @typedef {Omit<AssetRow, 'kind'> & ResourceRef & {demo?: boolean, host?: string}} ResourceRow */
-/** @typedef {{id: string, from: ResourceRef, to: ResourceRef, type: 'asset' | 'document'}} Relation */
+/** @typedef {{id: string, from: ResourceRef, to: ResourceRef, type: 'asset' | 'document' | 'impact'}} Relation */
 
 /** @param {ResourceRef} ref */
 export const resourceKey = (ref) => JSON.stringify([ref.kind, ref.id]);
@@ -117,6 +117,57 @@ export function relatedResources(rows, relations, anchors) {
   return rows.filter((row) => selected.has(resourceKey(row)));
 }
 
+/** @param {ResourceRow[]} rows @param {Relation[]} relations
+ * @param {NonNullable<Snapshot['services']>} services @param {ResourceRef} focus
+ */
+export function resourceImpact(rows, relations, services, focus) {
+  const byKey = new Map(rows.map((row) => [resourceKey(row), row]));
+  const focusKey = resourceKey(focus);
+  const focalRow = byKey.get(focusKey);
+  /** @type {Relation[]} */
+  const scopedRelations = [];
+  /** @type {ResourceRow[]} */
+  const scopedRows = [];
+  if (!focalRow) return { rows: scopedRows, relations: scopedRelations, serviceCount: 0 };
+
+  scopedRows.push(focalRow);
+  const dependencies = new Set([focusKey]);
+  const directedPairs = new Set();
+  for (const service of services) {
+    const endpoint = service.endpoint;
+    if (!endpoint) continue;
+    const dependsOnFocus =
+      (focus.kind === "server" && endpoint.serverId === focus.id) ||
+      (focus.kind === "domain" && endpoint.domainId === focus.id);
+    if (!dependsOnFocus) continue;
+    const row = byKey.get(resourceKey({ kind: "service", id: service.id }));
+    if (!row) continue;
+    const pair = relationKey(focus, row);
+    directedPairs.add(pair);
+    dependencies.add(resourceKey(row));
+    scopedRows.push(row);
+    scopedRelations.push({ id: pair, from: focus, to: row, type: "impact" });
+  }
+  const serviceCount = dependencies.size - 1;
+
+  // 手工关联和文档只提供排查线索，服务影响来自已配置的运行位置。
+  const included = new Set(dependencies);
+  for (const link of relations) {
+    if (directedPairs.has(link.id)) continue;
+    const from = resourceKey(link.from);
+    const to = resourceKey(link.to);
+    if (!dependencies.has(from) && !dependencies.has(to)) continue;
+    const neighborKey = dependencies.has(from) ? to : from;
+    const neighbor = byKey.get(neighborKey);
+    if (!neighbor) continue;
+    scopedRelations.push(link);
+    if (included.has(neighborKey)) continue;
+    included.add(neighborKey);
+    scopedRows.push(neighbor);
+  }
+  return { rows: scopedRows, relations: scopedRelations, serviceCount };
+}
+
 /** @param {string | undefined} host */
 function normalizedHost(host) {
   if (!host) return "";
@@ -124,26 +175,46 @@ function normalizedHost(host) {
   return value.includes(".") && !value.startsWith("*.") && !/[\s/@]/.test(value) ? value : "";
 }
 
+const MAX_RELATION_SUGGESTIONS = 80;
+const TITLE_SCAN_LIMIT = 500;
+const WORD_CHAR = /[a-z0-9]/i;
+
+/** @param {string} title @param {string} name */
+function titleMentions(title, name) {
+  let start = title.indexOf(name);
+  if (start === -1) return false;
+
+  const checkBefore = WORD_CHAR.test(name[0]);
+  const checkAfter = WORD_CHAR.test(name.at(-1) ?? "");
+  while (start !== -1) {
+    const joinedBefore = checkBefore && WORD_CHAR.test(title[start - 1] ?? "");
+    const joinedAfter = checkAfter && WORD_CHAR.test(title[start + name.length] ?? "");
+    if (!joinedBefore && !joinedAfter) return true;
+    start = title.indexOf(name, start + 1);
+  }
+  return false;
+}
+
 /** 自动发现只是可审阅建议；同名、同标签不直接成为已确认关系。
  * @param {ResourceRow[]} rows @param {Relation[]} relations
  * @returns {Array<Relation & {basis:'host'|'tag'|'title', evidence:string}>}
  */
 export function suggestRelations(rows, relations) {
-  const exists = new Set(relations.map((link) => link.id));
-  const suggestions = new Map();
+  const seen = new Set(relations.map((link) => link.id));
+  /** @type {Array<Relation & {basis:'host'|'tag'|'title', evidence:string}>} */
+  const suggestions = [];
   const candidates = rows.filter((row) => !row.demo);
   /** @param {ResourceRow} from @param {ResourceRow} to @param {'host'|'tag'|'title'} basis @param {string} evidence */
   const add = (from, to, basis, evidence) => {
-    const id = relationKey(from, to);
     if (
-      suggestions.size >= 80 ||
-      exists.has(id) ||
-      suggestions.has(id) ||
-      resourceKey(from) === resourceKey(to) ||
+      (from.kind === to.kind && from.id === to.id) ||
       (from.kind === "document" && to.kind === "document")
     )
-      return;
-    suggestions.set(id, {
+      return false;
+    const id = relationKey(from, to);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    suggestions.push({
       id,
       from: { kind: from.kind, id: from.id },
       to: { kind: to.kind, id: to.id },
@@ -151,12 +222,15 @@ export function suggestRelations(rows, relations) {
       basis,
       evidence,
     });
+    return suggestions.length === MAX_RELATION_SUGGESTIONS;
   };
   const hosts = new Map();
   for (const row of candidates) {
     const host = normalizedHost(row.host);
     if (!host) continue;
-    for (const match of hosts.get(host) ?? []) add(match, row, "host", host);
+    for (const match of hosts.get(host) ?? []) {
+      if (add(match, row, "host", host)) return suggestions;
+    }
     if (!hosts.has(host)) hosts.set(host, []);
     hosts.get(host).push(row);
   }
@@ -176,30 +250,28 @@ export function suggestRelations(rows, relations) {
   for (const row of candidates)
     for (const tag of row.tags) {
       if (tag.length < 2 || generic.has(tag.toLowerCase())) continue;
-      for (const match of tags.get(tag) ?? []) add(match, row, "tag", tag);
+      for (const match of tags.get(tag) ?? []) {
+        if (add(match, row, "tag", tag)) return suggestions;
+      }
       if (!tags.has(tag)) tags.set(tag, []);
       tags.get(tag).push(row);
     }
   // 按标题中的完整资产名称给建议，不检索正文，限制循环规模。
   const assets = candidates
     .filter((row) => row.kind !== "document" && row.name.length >= 4)
-    .slice(0, 500);
-  for (const doc of candidates.filter((row) => row.kind === "document").slice(0, 500))
-    for (const asset of assets) {
-      const title = doc.name.toLocaleLowerCase(),
-        name = asset.name.toLocaleLowerCase();
-      const start = title.indexOf(name);
-      if (start < 0) continue;
-      const before = title[start - 1] || "",
-        after = title[start + name.length] || "";
-      if (
-        (/[a-z0-9]/i.test(name[0]) && /[a-z0-9]/i.test(before)) ||
-        (/[a-z0-9]/i.test(name.at(-1) || "") && /[a-z0-9]/i.test(after))
-      )
-        continue;
-      add(doc, asset, "title", asset.name);
+    .slice(0, TITLE_SCAN_LIMIT);
+  const docs = candidates.filter((row) => row.kind === "document").slice(0, TITLE_SCAN_LIMIT);
+  if (!assets.length || !docs.length) return suggestions;
+
+  const assetNames = assets.map((asset) => ({ asset, name: asset.name.toLocaleLowerCase() }));
+  for (const doc of docs) {
+    const title = doc.name.toLocaleLowerCase();
+    for (const { asset, name } of assetNames) {
+      if (!titleMentions(title, name)) continue;
+      if (add(doc, asset, "title", asset.name)) return suggestions;
     }
-  return [...suggestions.values()];
+  }
+  return suggestions;
 }
 
 /** @param {ResourceRow[]} rows @param {Relation[]} relations @param {boolean} vertical */
@@ -228,8 +300,9 @@ export function resourceGraph(rows, relations, vertical) {
       .map((link, index) => {
         const fromColumn = kinds.indexOf(link.from.kind),
           toColumn = kinds.indexOf(link.to.kind);
-        const forward = fromColumn <= toColumn;
-        const bypass = Math.abs(fromColumn - toColumn) !== 1;
+        const directed = link.type === "impact";
+        const forward = directed || fromColumn <= toColumn;
+        const bypass = Math.abs(fromColumn - toColumn) !== 1 || (directed && fromColumn > toColumn);
         return {
           id: link.id,
           source: nodeId(forward ? link.from : link.to),

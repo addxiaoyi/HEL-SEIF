@@ -10,7 +10,8 @@ export const OVERDUE_DAYS = 30;
  * @typedef {"month" | "year" | "once"} BillingCycle
  * @typedef {{ amount: number, currency: BillingCurrency, cycle: BillingCycle }} Billing
  * @typedef {"server" | "domain" | "cert" | "ai" | "service" | "phone"} RenewalKind
- * @typedef {{ key: string, kind: RenewalKind, id: string, name: string, date: string, days: number, billing?: Billing, demo?: boolean }} RenewalEntry
+ * @typedef {{ kind: RenewalKind, id: string, name: string, date: string, billing?: Billing, demo?: boolean, expiryReminderDays?: number | "off" }} RenewableAsset
+ * @typedef {RenewableAsset & { key: string, days: number }} RenewalEntry
  * @typedef {{ kind: RenewalKind, id: string, name: string, billing: Billing }} BilledItem
  * @typedef {{ monthly: number, yearly: number, once: number, count: number }} CurrencyTotals
  * @typedef {{ byCurrency: Record<BillingCurrency, CurrencyTotals>, unpriced: number }} SpendSummary
@@ -93,13 +94,21 @@ function aiBilling(asset) {
   return normalizeBilling({ amount: asset.monthlyUsd, currency: "USD", cycle: "month" });
 }
 
+/** @param {unknown} value @returns {number | "off" | undefined} */
+export function normalizeExpiryReminderDays(value) {
+  if (value === "off") return "off";
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 90
+    ? value
+    : undefined;
+}
+
 /**
  * 所有带续费或到期日期的资产，以及它们的费用（如果填写了）。
  * @param {any} snapshot
- * @returns {{ kind: RenewalKind, id: string, name: string, date: string, billing?: Billing, demo?: boolean }[]}
+ * @returns {RenewableAsset[]}
  */
-function renewableAssets(snapshot) {
-  /** @type {{ kind: RenewalKind, id: string, name: string, date: string, billing?: Billing, demo?: boolean }[]} */
+export function renewableAssets(snapshot) {
+  /** @type {RenewableAsset[]} */
   const out = [];
   /** @param {RenewalKind} kind @param {any} x @param {string} name @param {unknown} date @param {Billing | undefined} billing */
   const add = (kind, x, name, date, billing) => {
@@ -109,6 +118,9 @@ function renewableAssets(snapshot) {
       id: x.id,
       name: name || x.id,
       date: calendarDay(date),
+      ...(kind === "server" && x.expiryReminderDays !== undefined
+        ? { expiryReminderDays: normalizeExpiryReminderDays(x.expiryReminderDays) }
+        : {}),
       ...(billing ? { billing } : {}),
       ...(x.demo ? { demo: true } : {}),
     });
@@ -158,10 +170,15 @@ export function renewalTimeline(snapshot, { withinDays = 90, now = new Date() } 
  * @param {{ from: string, to: string, now?: Date }} range 日历日 YYYY-MM-DD
  * @returns {(RenewalEntry & { projected: boolean })[]}
  */
-export function renewalCalendar(snapshot, { from, to, now = new Date() }) {
+export function renewalCalendar(snapshot, range) {
+  return renewalCalendarFromAssets(renewableAssets(snapshot), range);
+}
+
+/** @param {RenewableAsset[]} assets @param {{ from: string, to: string, now?: Date }} range */
+export function renewalCalendarFromAssets(assets, { from, to, now = new Date() }) {
   /** @type {(RenewalEntry & { projected: boolean })[]} */
   const out = [];
-  for (const x of renewableAssets(snapshot)) {
+  for (const x of assets) {
     if (!x.date) continue;
     const step = x.billing?.cycle === "month" ? 1 : x.billing?.cycle === "year" ? 12 : 0;
     // 最多推算 50 年，避免很早以前的到期日在长区间里空转。
@@ -275,14 +292,17 @@ export function dueTotals(entries) {
 }
 
 /**
- * 托盘通知用：服务器和服务资产新增的到期日（域名、证书、AI、号码沿用原有规则）。
+ * 托盘通知和日历导出共用的服务器、服务资产到期提醒。
  * @param {any} snapshot
  * @param {Date} [now]
- * @param {number} [withinDays]
+ * @param {number} [withinDays=21] 未单独设置时的提前天数
  */
 export function extraExpiryCandidates(snapshot, now = new Date(), withinDays = 21) {
   return renewableAssets(snapshot)
     .filter((x) => (x.kind === "server" || x.kind === "service") && x.date && !x.demo)
     .map((x) => ({ ...x, days: daysUntilDay(x.date, now) }))
-    .filter((x) => x.days <= withinDays);
+    .filter((x) => {
+      const reminderDays = x.expiryReminderDays ?? withinDays;
+      return reminderDays !== "off" && x.days <= reminderDays;
+    });
 }

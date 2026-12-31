@@ -7,6 +7,7 @@ import { create } from "zustand";
 import type { JSONContent } from "@tiptap/react";
 import type { AssetRef } from "./operations";
 import { desktop } from "./desktop";
+import { indexDocument, searchDocuments } from "../../electron/services/document-search.mjs";
 import {
   DocumentConflictError,
   documentRevision,
@@ -30,9 +31,12 @@ export interface DocumentChange {
   document?: DocumentAsset;
   removedId?: string;
 }
+export type DocumentSearch = ReturnType<typeof searchDocuments>;
+
 export interface DocumentsBridge {
   onChanged?(handler: (change: DocumentChange) => void): () => void;
   list(): Promise<DocumentSummary[]>;
+  search(query: string): Promise<DocumentSearch>;
   get(id: string): Promise<DocumentAsset>;
   save(
     doc: DocumentAsset & { createOnly?: boolean },
@@ -43,6 +47,7 @@ export interface DocumentsBridge {
 /** 自托管网页版：文档存在服务器的 documents/ 目录（与桌面版相同）。 */
 const webDocuments: DocumentsBridge = {
   list: () => webApi<DocumentSummary[]>("documents"),
+  search: (query) => webApi<DocumentSearch>("document-search", { method: "POST", body: { query } }),
   get: (id) => webApi<DocumentAsset>(`documents/${encodeURIComponent(id)}`),
   save: (doc, options) =>
     webApi<DocumentAsset>(`documents/${encodeURIComponent(doc.id)}`, {
@@ -60,6 +65,16 @@ const local: DocumentsBridge = {
       .map((k) => summary(JSON.parse(localStorage.getItem(k)!)))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   },
+  async search(query) {
+    const keys = Object.keys(localStorage).filter((key) => key.startsWith("nanpad-doc:doc-"));
+    function* entries() {
+      for (const key of keys) {
+        const raw = localStorage.getItem(key);
+        if (raw) yield indexDocument(JSON.parse(raw));
+      }
+    }
+    return searchDocuments(entries(), query);
+  },
   async get(id) {
     const raw = localStorage.getItem("nanpad-doc:" + id);
     if (!raw) throw new Error("文档不存在");
@@ -67,7 +82,8 @@ const local: DocumentsBridge = {
   },
   async save(doc, options) {
     // 先加载解析器，让版本检查和本地写入在同一轮同步执行。
-    const parser = typeof doc.markdown === "string" ? await import("./document-markdown.mjs") : null;
+    const parser =
+      typeof doc.markdown === "string" ? await import("./document-markdown.mjs") : null;
     const raw = localStorage.getItem("nanpad-doc:" + doc.id);
     const existing: DocumentAsset | null = raw ? JSON.parse(raw) : null;
     if (doc.createOnly && existing) return withRevision(existing);
@@ -79,9 +95,10 @@ const local: DocumentsBridge = {
     const { createOnly: _createOnly, revision: _revision, ...content } = doc;
     const next = {
       ...content,
-      content: parser && typeof content.markdown === "string"
-        ? parser.markdownContent(content.markdown)
-        : content.content,
+      content:
+        parser && typeof content.markdown === "string"
+          ? parser.markdownContent(content.markdown)
+          : content.content,
       updatedAt: new Date().toISOString(),
     };
     localStorage.setItem("nanpad-doc:" + doc.id, JSON.stringify(next));
@@ -93,6 +110,12 @@ const local: DocumentsBridge = {
 };
 function api() {
   return desktop()?.documents ?? (isWeb() ? webDocuments : local);
+}
+export async function readDocument(id: string): Promise<DocumentAsset> {
+  return withRevision(await api().get(id));
+}
+export function findDocuments(query: string): Promise<DocumentSearch> {
+  return api().search(query);
 }
 function withRevision(doc: DocumentAsset): DocumentAsset {
   return doc.revision ? doc : { ...doc, revision: documentRevision(doc) };
@@ -124,6 +147,7 @@ interface State {
   status: Record<string, "saved" | "saving" | "dirty" | "error">;
   errors: Record<string, string>;
   selected: string | null;
+  openRevision: number;
   loaded: boolean;
   load(force?: boolean): Promise<void>;
   open(id: string): Promise<void>;
@@ -148,6 +172,7 @@ export const useDocuments = create<State>((set, get) => ({
   status: {},
   errors: {},
   selected: null,
+  openRevision: 0,
   loaded: false,
   acceptChange({ document, removedId }) {
     const id = document?.id ?? removedId;
@@ -214,7 +239,7 @@ export const useDocuments = create<State>((set, get) => ({
                 .filter((doc) => !before.has(doc.id) || current.has(doc.id))
                 .map((doc) => [doc.id, doc]),
             );
-            // 刷新期间新建、删除或编辑的本地文档优先，远端摘要不能覆盖未保存草稿。
+            // 刷新期间已更新的目录条目优先，编辑中的目录仍显示已保存摘要。
             for (const doc of state.list) {
               if (
                 before.get(doc.id) !== doc ||
@@ -244,6 +269,7 @@ export const useDocuments = create<State>((set, get) => ({
     const doc = withRevision(get().drafts[id] ?? (await api().get(id)));
     set((s) => ({
       selected: id,
+      openRevision: s.openRevision + 1,
       drafts: { ...s.drafts, [id]: doc },
       status: { ...s.status, [id]: s.status[id] ?? "saved" },
       savedSummaries: {
@@ -297,14 +323,10 @@ export const useDocuments = create<State>((set, get) => ({
           ...s.drafts,
           [doc.id]: revision === doc.revision ? doc : { ...doc, revision },
         },
-        savedSummaries: {
-          ...s.savedSummaries,
-          ...(s.savedSummaries[doc.id]
-            ? {}
-            : { [doc.id]: s.list.find((item) => item.id === doc.id) ?? summary(doc) }),
-        },
-        status: { ...s.status, [doc.id]: "dirty" },
-        list: s.list.map((item) => (item.id === doc.id ? summary(doc) : item)),
+        status: s.status[doc.id] === "dirty" ? s.status : { ...s.status, [doc.id]: "dirty" },
+        list: s.list.some((item) => item.id === doc.id)
+          ? s.list.map((item) => (item.id === doc.id ? summary(doc) : item))
+          : s.list,
       };
     });
     clearTimeout(timers.get(doc.id));
@@ -328,13 +350,14 @@ export const useDocuments = create<State>((set, get) => ({
         set((s) => ({ status: { ...s.status, [id]: "saving" } }));
         try {
           const saved = withRevision(await api().save(draft, { expectedRevision: draft.revision }));
+          const card = summary(saved);
           if (get().drafts[id] === draft) {
             set((s) => ({
               drafts: { ...s.drafts, [id]: saved },
               status: { ...s.status, [id]: "saved" },
               errors: { ...s.errors, [id]: "" },
-              list: s.list.map((item) => (item.id === id ? summary(saved) : item)),
-              savedSummaries: { ...s.savedSummaries, [id]: summary(saved) },
+              list: [card, ...s.list.filter((item) => item.id !== id)],
+              savedSummaries: { ...s.savedSummaries, [id]: card },
             }));
           } else
             set((s) => ({
@@ -343,7 +366,8 @@ export const useDocuments = create<State>((set, get) => ({
                 [id]: { ...s.drafts[id], revision: saved.revision },
               },
               status: { ...s.status, [id]: "dirty" },
-              savedSummaries: { ...s.savedSummaries, [id]: summary(saved) },
+              list: [card, ...s.list.filter((item) => item.id !== id)],
+              savedSummaries: { ...s.savedSummaries, [id]: card },
             }));
         } catch (error) {
           set((s) => ({

@@ -26,7 +26,7 @@ export async function webApi<T>(
 
 export async function webLogout() {
   const { flushWebStore } = await import("./web-store");
-  if (!(await flushWebStore())) return;
+  if ((await flushWebStore()) !== "saved") return;
   await webApi("logout", { method: "POST", body: {} }).catch(() => {});
   location.assign("/login");
 }

@@ -7,7 +7,7 @@ import {
   type Relation,
   type ResourceRow,
 } from "@/lib/resource-relations.mjs";
-import { updateResourceRelation } from "@/lib/resource-relation-actions";
+import { confirmResourceRelations, updateResourceRelation } from "@/lib/resource-relation-actions";
 import { KIND_LABEL } from "@/lib/status";
 import { Button } from "./ui/button";
 import { Select } from "./ui/select";
@@ -33,18 +33,29 @@ export function ResourceRelationsPanel({
   }));
   const names = new Map(resources.map((row) => [resourceKey(row), row.name]));
   const choices = suggestions.filter((item) => selected.has(item.id));
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<string | void>) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      await action();
-      setNotice(t("关联已保存"));
+      setNotice((await action()) ?? t("关联已保存"));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setBusy(false);
     }
+  }
+
+  function confirmSelected() {
+    void run(async () => {
+      const { saved, failures } = await confirmResourceRelations(choices);
+      setSelected(new Set(failures.map(({ id }) => id)));
+      if (failures.length) {
+        const reasons = [...new Set(failures.map(({ message }) => t(message)))].join(" / ");
+        setError(t("未能保存 {0} 条关联。{1}", failures.length, reasons));
+      }
+      return saved ? t("已确认 {0} 条资源关联", saved) : "";
+    });
   }
   return (
     <section className="resource-relations-panel" aria-label={t("管理资源关联")}>
@@ -152,18 +163,10 @@ export function ResourceRelationsPanel({
               </p>
             )}
           </div>
-          {!!suggestions.length && (
-            <Button
-              disabled={busy || !choices.length}
-              onClick={() =>
-                void run(async () => {
-                  for (const item of choices) await updateResourceRelation(item.from, item.to);
-                  setSelected(new Set());
-                })
-              }
-            >
+          {(busy || suggestions.length > 0) && (
+            <Button disabled={busy || !choices.length} onClick={confirmSelected}>
               <Check />
-              {t("确认选中的 {0} 条关联", choices.length)}
+              {busy ? t("正在保存关联…") : t("确认选中的 {0} 条关联", choices.length)}
             </Button>
           )}
         </>

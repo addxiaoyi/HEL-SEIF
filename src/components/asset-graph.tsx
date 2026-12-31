@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type MouseEventHandler,
+} from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
   BaseEdge,
   Handle,
+  MiniMap,
+  MarkerType,
   Position,
   useNodesState,
   useNodesInitialized,
@@ -15,17 +25,22 @@ import {
 } from "@xyflow/react";
 import {
   Globe,
+  Expand,
+  Map,
   Shield,
   Server,
   Mail,
   KeyRound,
   Sparkles,
   Maximize,
+  Shrink,
   Minus,
   Plus,
   RotateCcw,
   Link2,
   FileText,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import "@xyflow/react/dist/style.css";
 import {
@@ -37,7 +52,6 @@ import {
 } from "@/lib/resource-relations.mjs";
 import { updateResourceRelation } from "@/lib/resource-relation-actions";
 import { useDocuments } from "@/lib/documents";
-import type { AssetKind } from "@/lib/types";
 import { toast } from "sonner";
 import { KIND_LABEL } from "@/lib/status";
 import { t } from "@/lib/i18n";
@@ -51,6 +65,8 @@ import { ResourceRelationsPanel } from "./resource-relations-panel";
 import "./resource-relations.css";
 
 type AssetNode = Node<{ asset: ResourceRow; vertical: boolean }, "asset">;
+const GRAPH_NODE_LIMIT = 300;
+const OVERFLOW_PAGE_SIZE = 24;
 const ICONS = {
   domain: Globe,
   cert: Shield,
@@ -61,11 +77,43 @@ const ICONS = {
   service: Globe,
   document: FileText,
 };
+async function openResource(asset: ResourceRow, event: MouseEvent<HTMLElement>) {
+  const button = event.currentTarget;
+  const graph = button.closest(".asset-graph");
+  const inFullscreen = graph && document.fullscreenElement === graph;
+  if (asset.kind !== "document" && !inFullscreen) {
+    openFromEvent(event, asset.kind, asset.id);
+    return;
+  }
+  const { left: x, top: y, width: w, height: h } = button.getBoundingClientRect();
+  if (inFullscreen) {
+    try {
+      await document.exitFullscreen();
+    } catch {
+      toast.error(t("无法退出关系图全屏。"));
+      return;
+    }
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }
+  if (asset.kind !== "document") {
+    useAppStore.getState().setExpanded({ kind: asset.kind, id: asset.id, origin: { x, y, w, h } });
+    return;
+  }
+  try {
+    await useDocuments.getState().open(asset.id);
+    useAppStore.getState().setView("docs");
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error));
+  }
+}
+
 function GraphNode({ id, data, isConnectable }: NodeProps<AssetNode>) {
   const updateNodeInternals = useUpdateNodeInternals();
   useEffect(() => updateNodeInternals(id), [id, data.vertical, updateNodeInternals]);
   const asset = data.asset;
   const Icon = ICONS[asset.kind];
+  const openAsset: MouseEventHandler<HTMLButtonElement> = (event) =>
+    void openResource(asset, event);
   return (
     <div className="asset-graph-node" data-asset-id={asset.id} data-asset-kind={asset.kind}>
       <Handle
@@ -80,19 +128,7 @@ function GraphNode({ id, data, isConnectable }: NodeProps<AssetNode>) {
         </span>
         {asset.kind !== "document" && <StatusBadge status={asset.status} pending={asset.pending} />}
       </div>
-      <button
-        className="nodrag asset-name"
-        title={t("查看 {0}", asset.name)}
-        onClick={(e) => {
-          if (asset.kind === "document") {
-            void useDocuments
-              .getState()
-              .open(asset.id)
-              .then(() => useAppStore.getState().setView("docs"))
-              .catch((error) => toast.error(String(error.message)));
-          } else openFromEvent(e, asset.kind as AssetKind, asset.id);
-        }}
-      >
+      <button className="nodrag asset-name" title={t("查看 {0}", asset.name)} onClick={openAsset}>
         <span>{asset.name}</span>
         <small>{asset.detail}</small>
       </button>
@@ -115,7 +151,7 @@ function ResourceEdge(props: EdgeProps) {
     bypass: Boolean(props.data?.bypass),
     lane: Number(props.data?.lane ?? -40),
   });
-  return <BaseEdge id={props.id} path={path} style={props.style} />;
+  return <BaseEdge id={props.id} path={path} style={props.style} markerEnd={props.markerEnd} />;
 }
 const edgeTypes = { resource: ResourceEdge };
 
@@ -123,12 +159,32 @@ export default function AssetGraph(props: {
   rows: ResourceRow[];
   resources: ResourceRow[];
   relations: Relation[];
+  graphRelations: Relation[];
+  impact?: boolean;
+  impactServiceCount?: number;
 }) {
   const [manage, setManage] = useState(false);
+  const [overflowPage, setOverflowPage] = useState(0);
+  const overflow = props.rows.slice(GRAPH_NODE_LIMIT);
+  const pageCount = Math.max(1, Math.ceil(overflow.length / OVERFLOW_PAGE_SIZE));
+  const pageRows = overflow.slice(
+    overflowPage * OVERFLOW_PAGE_SIZE,
+    (overflowPage + 1) * OVERFLOW_PAGE_SIZE,
+  );
+  useEffect(() => setOverflowPage(0), [props.rows]);
   return (
     <div className="resource-graph-workspace">
       <div className="resource-graph-intro">
-        <p>{t("实线表示已保存关联，虚线表示文档绑定。拖动连线或通过管理面板自由组合资源。")}</p>
+        <p>
+          {props.impact
+            ? t(
+                "当前显示受影响的服务与排查线索。箭头表示服务配置的运行依赖，实线表示已保存关联，虚线表示文档绑定。",
+              )
+            : t("实线表示已保存关联，虚线表示文档绑定。拖动连线或通过管理面板自由组合资源。")}
+          {props.impact && props.impactServiceCount !== undefined
+            ? ` ${t("已发现 {0} 项服务影响", props.impactServiceCount)}`
+            : ""}
+        </p>
         <Button
           variant="outline"
           size="sm"
@@ -140,13 +196,69 @@ export default function AssetGraph(props: {
         </Button>
       </div>
       {manage && <ResourceRelationsPanel resources={props.resources} relations={props.relations} />}
-      {props.rows.length > 300 && (
-        <p className="text-sm text-muted">
-          {t("画布显示前 300 项资源，请缩小筛选范围查看其余资源。")}
-        </p>
+      {overflow.length > 0 && (
+        <section className="resource-overflow" aria-label={t("画布外的关联资源")}>
+          <div className="resource-overflow-head">
+            <p className="text-sm text-muted">
+              {t("画布显示前 300 项资源，以下清单包含其余 {0} 项。", overflow.length)}
+            </p>
+            <span className="text-sm text-muted">
+              {t("第 {0} / {1} 页", overflowPage + 1, pageCount)}
+            </span>
+          </div>
+          <div className="resource-overflow-list">
+            {pageRows.map((asset) => {
+              const Icon = ICONS[asset.kind];
+              return (
+                <button
+                  key={resourceKey(asset)}
+                  className="resource-overflow-item"
+                  title={t("查看 {0}", asset.name)}
+                  onClick={(event) => void openResource(asset, event)}
+                >
+                  <Icon className="size-4 shrink-0" />
+                  <span>
+                    <strong>{asset.name}</strong>
+                    <small>
+                      {asset.detail ||
+                        t(asset.kind === "document" ? "文档" : KIND_LABEL[asset.kind])}
+                    </small>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {pageCount > 1 && (
+            <div className="resource-overflow-controls">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={overflowPage === 0}
+                aria-label={t("上一页")}
+                onClick={() => setOverflowPage((page) => Math.max(0, page - 1))}
+              >
+                <ChevronLeft />
+                {t("上一页")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={overflowPage >= pageCount - 1}
+                aria-label={t("下一页")}
+                onClick={() => setOverflowPage((page) => Math.min(pageCount - 1, page + 1))}
+              >
+                {t("下一页")}
+                <ChevronRight />
+              </Button>
+            </div>
+          )}
+        </section>
       )}
       <ReactFlowProvider>
-        <GraphCanvas rows={props.rows.slice(0, 300)} relations={props.relations} />
+        <GraphCanvas
+          rows={props.rows.slice(0, GRAPH_NODE_LIMIT)}
+          relations={props.graphRelations}
+        />
       </ReactFlowProvider>
     </div>
   );
@@ -159,6 +271,8 @@ function GraphCanvas({ rows, relations }: { rows: ResourceRow[]; relations: Rela
   const [layoutRevision, setLayoutRevision] = useState(0);
   const nodesInitialized = useNodesInitialized();
   const [linkMode, setLinkMode] = useState(false);
+  const [minimap, setMinimap] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const graph = useMemo(
     () => resourceGraph(rows, relations, vertical),
     [rows, relations, vertical],
@@ -171,6 +285,8 @@ function GraphCanvas({ rows, relations }: { rows: ResourceRow[]; relations: Rela
     );
     return graph.edges.map((edge) => ({
       ...edge,
+      markerEnd:
+        edge.data.relation.type === "impact" ? { type: MarkerType.ArrowClosed } : undefined,
       data: { ...edge.data, lane: outerBoundary - edge.data.laneOffset },
     }));
   }, [graph.edges, nodes, vertical]);
@@ -222,6 +338,23 @@ function GraphCanvas({ rows, relations }: { rows: ResourceRow[]; relations: Rela
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
+    const syncFullscreen = () => setFullscreen(document.fullscreenElement === container.current);
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+  const toggleFullscreen = async () => {
+    const element = container.current;
+    if (!element) return;
+    const exiting = document.fullscreenElement === element;
+    try {
+      if (exiting) await document.exitFullscreen();
+      else await element.requestFullscreen();
+    } catch {
+      toast.error(t(exiting ? "无法退出关系图全屏。" : "无法全屏显示关系图。"));
+    }
+  };
+  const fullscreenLabel = t(fullscreen ? "退出关系图全屏" : "全屏查看关系图");
+  useEffect(() => {
     // 数据更新保留拖动位置；筛选导致节点集合变化时重新布局并适配。
     const preserve = previousTopology.current === topology;
     previousTopology.current = topology;
@@ -271,7 +404,11 @@ function GraphCanvas({ rows, relations }: { rows: ResourceRow[]; relations: Rela
           "node.a11yDescription.default": t("资产节点"),
           "node.a11yDescription.keyboardDisabled": t("资产节点"),
         }}
-      />
+      >
+        {minimap && nodes.length > 0 && (
+          <MiniMap className="graph-minimap" ariaLabel={t("导航小地图")} pannable zoomable />
+        )}
+      </ReactFlow>
       <div className="graph-toolbar">
         <span className="graph-count">
           {t("{0} 项资源 · {1} 条已确认关联", rows.length, graph.edges.length)}
@@ -287,6 +424,28 @@ function GraphCanvas({ rows, relations }: { rows: ResourceRow[]; relations: Rela
           >
             <Link2 className="size-4" />
           </Button>
+          <Button
+            size="icon-sm"
+            variant={minimap ? "secondary" : "ghost"}
+            aria-pressed={minimap}
+            title={t("导航小地图")}
+            aria-label={t("导航小地图")}
+            onClick={() => setMinimap((visible) => !visible)}
+            disabled={nodes.length === 0}
+          >
+            <Map className="size-4" />
+          </Button>
+          {document.fullscreenEnabled && (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              title={fullscreenLabel}
+              aria-label={fullscreenLabel}
+              onClick={toggleFullscreen}
+            >
+              {fullscreen ? <Shrink className="size-4" /> : <Expand className="size-4" />}
+            </Button>
+          )}
           <Button
             size="icon-sm"
             variant="ghost"

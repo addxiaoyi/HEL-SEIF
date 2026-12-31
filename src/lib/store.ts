@@ -24,12 +24,21 @@ import type {
 } from "./types";
 import { uid } from "./utils";
 import { t } from "./i18n.ts";
+import { incidentChange, type Infrastructure } from "./ops-health";
 import {
   openTerminalSession,
   leaveTerminalSession,
   disconnectTerminalSession,
 } from "./terminal-sessions.mjs";
-import { normalizeLinks, refKey, type AssetRef, type AssetLink } from "./operations";
+import {
+  normalizeLinks,
+  prepareAssetTagUpdate,
+  refKey,
+  assetEntries,
+  type AssetLink,
+  type AssetOrganization,
+  type AssetRef,
+} from "./operations";
 import type { AiAccount } from "./ai-accounts";
 import { subscriptionFromAccount } from "./ai-subscriptions";
 import { normalizeSnapshotImages } from "../../electron/services/image-data.mjs";
@@ -40,14 +49,22 @@ import {
   normalizePhoneNumbers,
 } from "../../electron/services/phone-numbers.mjs";
 import { normalizeUsageDraft } from "./usage-setup.mjs";
-import { calendarDay, normalizeBilling } from "../../electron/services/renewals.mjs";
+import {
+  calendarDay,
+  normalizeBilling,
+  normalizeExpiryReminderDays,
+} from "../../electron/services/renewals.mjs";
 import { normalizeAssetType, normalizeAssetTypes } from "../../electron/services/asset-types.mjs";
 import {
   completeReminder,
   normalizeReminder,
   normalizeReminders,
 } from "../../electron/services/reminders.mjs";
-import { retainActivity } from "./activity-history.mjs";
+import {
+  activityRetentionStart,
+  activityRetentionWindow,
+  prependRetainedActivity,
+} from "./activity-history.mjs";
 
 export interface UsageSetupDraft {
   type?: "3x-ui" | "subscription" | "openai-api" | "anthropic-api";
@@ -67,6 +84,8 @@ export interface ExpandState {
     h: number;
   };
 }
+
+type RelationFocus = AssetRef & { impact?: boolean };
 
 export interface AppState extends Snapshot {
   services: ServiceAsset[];
@@ -98,6 +117,9 @@ export interface AppState extends Snapshot {
   removePhoneNumber: (id: string) => void;
   links: AssetLink[];
   linkAssets: (from: AssetRef, to: AssetRef) => void;
+  linkAssetRelations: (relations: AssetLink[], documentCount: number) => number;
+  updateAssetRelation: (from: AssetRef, to: AssetRef, remove?: boolean) => number;
+  organizeAssets: (refs: AssetRef[], operation: AssetOrganization) => Promise<number>;
   unlinkAssets: (from: AssetRef, to: AssetRef) => void;
   view: ViewId;
   filter: "all" | "attention";
@@ -108,6 +130,8 @@ export interface AppState extends Snapshot {
   groupByTag: boolean;
   activity: ActivityItem[];
   expanded: ExpandState | null;
+  relationFocus: RelationFocus | null;
+  reminderFocusId: string | null;
   sshServerId: string | null;
   sshSessionIds: string[];
   commandOpen: boolean;
@@ -131,7 +155,12 @@ export interface AppState extends Snapshot {
   mobileNav: boolean;
   hydrated: boolean;
 
-  setView: (v: ViewId) => void;
+  setView: (
+    view: ViewId,
+    options?: { relationFocus?: RelationFocus; reminderFocusId?: string },
+  ) => void;
+  openReminder: (id: string) => void;
+  clearReminderFocus: () => void;
   setFilter: (f: "all" | "attention") => void;
   setQuery: (q: string) => void;
   toggleTag: (tag: string) => void;
@@ -166,13 +195,18 @@ export interface AppState extends Snapshot {
   syncAiAccount: (account: AiAccount, assetId?: string) => void;
   disconnectAiAccount: (accountId: string) => void;
   upsertSecret: (s: Secret) => void;
+  upsertCapturedSecret: (s: Secret) => Promise<void>;
   upsertCert: (s: Certificate) => void;
   remove: (kind: AssetKind, id: string) => void;
   patchServerMetrics: (
     id: string,
     patch: Partial<Pick<Server, "cpu" | "memory" | "status" | "lastSeen">>,
   ) => void;
-  log: (text: string, kind?: ActivityItem["kind"]) => void;
+  log: (
+    text: string,
+    kind?: ActivityItem["kind"],
+    metadata?: Pick<ActivityItem, "incident" | "renewal" | "renewalMark" | "asset">,
+  ) => void;
   resetDemo: () => void;
   importSnapshot: (snap: Snapshot) => void;
 }
@@ -241,6 +275,81 @@ function pickStorage(): StateStorage {
   return isDesktop() ? diskStorage : isWeb() ? webStorage : window.localStorage;
 }
 
+function logIncident(
+  state: AppState,
+  kind: "server" | "domain" | "cert",
+  previous: Infrastructure | undefined,
+  next: Infrastructure,
+) {
+  const change = incidentChange(previous, next);
+  if (!change) return;
+  const name = "cn" in next ? next.cn : next.name;
+  const text = {
+    recovered: () => t("「{0}」已恢复正常", name),
+    warning: () => t("「{0}」状态变为注意", name),
+    offline: () => t("「{0}」出现告警", name),
+  }[change]();
+  state.log(text, kind, { incident: change, asset: { kind, id: next.id } });
+}
+
+let activityRetention:
+  | {
+      records: ActivityItem[];
+      retained: ActivityItem[];
+      oldest: number;
+      checkedAt: number;
+      nextFuture: number;
+    }
+  | undefined;
+
+function retainStoreActivity(records: ActivityItem[], now = new Date()) {
+  const oldest = activityRetentionStart(now);
+  const checkedAt = now.getTime();
+  const cached = activityRetention;
+  if (cached && oldest === cached.oldest && checkedAt >= cached.checkedAt) {
+    if (records === cached.retained) return records;
+    if (records === cached.records && checkedAt < cached.nextFuture) return cached.retained;
+  }
+
+  // 旧日志的本地时间字符串会随系统时区重新解释。
+  const { retained, nextFuture, usesLocalTime } = activityRetentionWindow(
+    records,
+    oldest,
+    checkedAt,
+  );
+  activityRetention = usesLocalTime
+    ? undefined
+    : { records, retained, oldest, checkedAt, nextFuture };
+  return retained;
+}
+
+function appendStoreActivity(
+  records: ActivityItem[],
+  entry: ActivityItem,
+  ties: "before" | "after" = "before",
+) {
+  const now = new Date();
+  const oldest = activityRetentionStart(now);
+  const checkedAt = now.getTime();
+  const cached = activityRetention;
+  if (records === cached?.retained && oldest === cached.oldest && checkedAt >= cached.checkedAt) {
+    const retained = prependRetainedActivity(records, entry, oldest, checkedAt, ties);
+    if (retained) {
+      activityRetention = {
+        records: retained,
+        retained,
+        oldest,
+        checkedAt,
+        nextFuture: Infinity,
+      };
+      return retained;
+    }
+  }
+
+  const combined = ties === "before" ? [entry, ...records] : [...records, entry];
+  return retainStoreActivity(combined, now);
+}
+
 export const useAppStore = create<AppState>()(
   persist(
     (set, get) => ({
@@ -259,6 +368,85 @@ export const useAppStore = create<AppState>()(
         set({
           links: normalizeLinks([...get().links, ...targets.map((to) => ({ from, to }))], get()),
         }),
+      organizeAssets: async (refs, operation) => {
+        const state = get();
+        const known = new Set(assetEntries(state).map(refKey));
+        if (refs.some((ref) => !known.has(refKey(ref)))) {
+          throw new Error(t("资产不存在或已删除。"));
+        }
+        let changed: number;
+        let patch: Partial<Snapshot>;
+        if (operation.kind === "tags") {
+          const edit = prepareAssetTagUpdate(state, refs, operation.tags, operation.mode);
+          changed = edit.changed;
+          patch = edit.collections;
+        } else {
+          const { target } = operation;
+          if (!state[collectionKey(target.kind)]?.some((asset) => asset.id === target.id)) {
+            throw new Error(t("资产不存在或已删除。"));
+          }
+          const additions = refs.map((to) => ({ from: target, to }));
+          const links = normalizeLinks([...state.links, ...additions], state);
+          changed = links.length - state.links.length;
+          patch = { links };
+        }
+        if (changed <= 0) return 0;
+        const activity: ActivityItem = {
+          id: uid("act"),
+          at: new Date().toISOString(),
+          text: t("已整理 {0} 项资产", changed),
+          kind: "system",
+        };
+        await useAppStore.setState({
+          ...patch,
+          activity: appendStoreActivity(state.activity, activity),
+        });
+        return changed;
+      },
+      linkAssetRelations: (relations, documentCount) => {
+        if (!relations.length && !documentCount) return 0;
+        const state = get();
+        const links = relations.length
+          ? normalizeLinks([...state.links, ...relations], state)
+          : state.links;
+        const count = documentCount + Math.max(0, links.length - state.links.length);
+        if (!count) return 0;
+        set({
+          links,
+          activity: appendStoreActivity(
+            state.activity,
+            {
+              id: uid("act"),
+              at: new Date().toISOString(),
+              text: t("已确认 {0} 条资源关联", count),
+              kind: "system",
+            },
+            "after",
+          ),
+        });
+        return count;
+      },
+      updateAssetRelation: (from, to, remove = false) => {
+        const state = get();
+        const links = remove
+          ? state.links.filter(
+              (link) =>
+                !(
+                  (refKey(link.from) === refKey(from) && refKey(link.to) === refKey(to)) ||
+                  (refKey(link.from) === refKey(to) && refKey(link.to) === refKey(from))
+                ),
+            )
+          : normalizeLinks([...state.links, { from, to }], state);
+        if (links.length === state.links.length) return 0;
+        const activity: ActivityItem = {
+          id: uid("act"),
+          at: new Date().toISOString(),
+          text: t(remove ? "已解除一条资源关联" : "已确认一条资源关联"),
+          kind: "system",
+        };
+        set({ links, activity: appendStoreActivity(state.activity, activity) });
+        return 1;
+      },
       unlinkAssets: (from, to) =>
         set({
           links: get().links.filter(
@@ -270,13 +458,16 @@ export const useAppStore = create<AppState>()(
           ),
         }),
       activity: initialActivity(),
+      relationFocus: null,
+      reminderFocusId: null,
       hydrated: false,
 
       // A tag selection belongs to the list you picked it in.
-      setView: (view) =>
+      setView: (view, options) =>
         set({
           view,
           expanded: null,
+          relationFocus: view === "relations" ? (options?.relationFocus ?? null) : null,
           settingsPage: false,
           filter: "all",
           mobileNav: false,
@@ -285,7 +476,10 @@ export const useAppStore = create<AppState>()(
           phoneFilter: "all",
           phoneFocusId: null,
           phoneCreateRequested: false,
+          reminderFocusId: view === "renewals" ? (options?.reminderFocusId ?? null) : null,
         }),
+      openReminder: (id) => get().setView("renewals", { reminderFocusId: id }),
+      clearReminderFocus: () => set({ reminderFocusId: null }),
       setCreatePickerOpen: (createPickerOpen) => set({ createPickerOpen, commandOpen: false }),
       setPhoneFilter: (phoneFilter) => set({ phoneFilter, phoneFocusId: null }),
       openPhones: (options = {}) =>
@@ -314,7 +508,14 @@ export const useAppStore = create<AppState>()(
       // Sets both at once: `setView` clears the selection on its own, which is
       // right everywhere except here, where the tag *is* the destination.
       focusTag: (tag) =>
-        set({ view: "tags", tagFilter: [tag], query: "", mobileNav: false, expanded: null }),
+        set({
+          view: "tags",
+          tagFilter: [tag],
+          query: "",
+          mobileNav: false,
+          expanded: null,
+          relationFocus: null,
+        }),
       setGroupByTag: (groupByTag) => set({ groupByTag }),
       setExpanded: (expanded) => {
         const previous = get().expanded;
@@ -406,11 +607,26 @@ export const useAppStore = create<AppState>()(
         }),
       removePhoneNumber: (id) =>
         set({ phoneNumbers: get().phoneNumbers.filter((record) => record.id !== id) }),
-      upsertServer: (s) =>
-        set({
-          servers: upsert(get().servers, s),
-        }),
-      upsertDomain: (s) => set({ domains: upsert(get().domains, s) }),
+      upsertServer: (s) => {
+        const state = get();
+        set({ servers: upsert(state.servers, s) });
+        logIncident(
+          state,
+          "server",
+          state.servers.find((server) => server.id === s.id),
+          s,
+        );
+      },
+      upsertDomain: (s) => {
+        const state = get();
+        set({ domains: upsert(state.domains, s) });
+        logIncident(
+          state,
+          "domain",
+          state.domains.find((domain) => domain.id === s.id),
+          s,
+        );
+      },
       upsertMail: (s) => set({ mailboxes: upsert(get().mailboxes, s) }),
       upsertAi: (s) => set({ aiAssets: upsert(get().aiAssets, s) }),
       syncAiAccount: (account, assetId) => {
@@ -428,7 +644,19 @@ export const useAppStore = create<AppState>()(
           ),
         }),
       upsertSecret: (s) => set({ secrets: upsert(get().secrets, s) }),
-      upsertCert: (s) => set({ certs: upsert(get().certs, s) }),
+      upsertCapturedSecret: async (s) => {
+        await useAppStore.setState((state) => ({ secrets: upsert(state.secrets, s) }));
+      },
+      upsertCert: (s) => {
+        const state = get();
+        set({ certs: upsert(state.certs, s) });
+        logIncident(
+          state,
+          "cert",
+          state.certs.find((cert) => cert.id === s.id),
+          s,
+        );
+      },
       upsertService: (s) => set({ services: upsert(get().services, s) }),
       upsertReminder: (reminder) =>
         set({
@@ -483,17 +711,15 @@ export const useAppStore = create<AppState>()(
           servers: get().servers.map((s) => (s.id === id ? { ...s, ...patch } : s)),
         }),
 
-      log: (text, kind = "system") =>
+      log: (text, kind = "system", metadata) =>
         set({
-          activity: retainActivity([
-            {
-              id: uid("act"),
-              at: new Date().toISOString(),
-              text,
-              kind,
-            },
-            ...get().activity,
-          ]),
+          activity: appendStoreActivity(get().activity, {
+            id: uid("act"),
+            at: new Date().toISOString(),
+            text,
+            kind,
+            ...metadata,
+          }),
         }),
 
       resetDemo: () =>
@@ -542,7 +768,7 @@ export const useAppStore = create<AppState>()(
         return {
           ...current,
           ...saved,
-          activity: retainActivity(saved.activity ?? current.activity),
+          activity: retainStoreActivity(saved.activity ?? current.activity),
           phoneNumbers: normalizePhoneNumbers(saved.phoneNumbers, false),
           assetTypes: normalizeAssetTypes(saved.assetTypes, false),
           reminders: normalizeReminders(saved.reminders, false),
@@ -580,7 +806,7 @@ export const useAppStore = create<AppState>()(
         secrets: s.secrets,
         certs: s.certs,
         services: s.services,
-        activity: retainActivity(s.activity),
+        activity: retainStoreActivity(s.activity),
       }),
     },
   ),
@@ -601,9 +827,14 @@ function withBilling<T extends { billing?: Billing }>(list: T[]): T[] {
 
 /** 服务器的 VPS 到期日同样是可选字段，统一成 YYYY-MM-DD。 */
 function withServerExpiry(list: Server[]): Server[] {
-  return withBilling(list).map(({ expiresAt: raw, ...rest }) => {
+  return withBilling(list).map(({ expiresAt: raw, expiryReminderDays: saved, ...rest }) => {
     const expiresAt = calendarDay(raw);
-    return expiresAt ? { ...rest, expiresAt } : rest;
+    const expiryReminderDays = normalizeExpiryReminderDays(saved);
+    return {
+      ...rest,
+      ...(expiresAt ? { expiresAt } : {}),
+      ...(expiryReminderDays !== undefined ? { expiryReminderDays } : {}),
+    };
   });
 }
 

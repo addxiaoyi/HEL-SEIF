@@ -3,7 +3,7 @@ import { usageFormFromDraft, usageFormFromSource } from "@/lib/usage-setup.mjs";
 import { saveAndVerifyUsageSource } from "@/lib/usage-connect.mjs";
 import { latestSubscriptionRecord } from "@/lib/usage-insights.mjs";
 import { t } from "@/lib/i18n";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ArrowDownUp,
@@ -82,12 +82,17 @@ export function UsageWorkspace() {
   const [form, setForm] = useState(() => usageFormFromDraft(null));
   const setup = useAppStore((state) => state.usageSetupDraft);
   const servers = useAppStore((state) => state.servers);
-  const nodes = servers.flatMap((server) =>
-    (server.nodes ?? []).map((node) => ({
-      value: `${server.id}:${node.id}`,
-      label: `${server.name} / ${node.name}`,
-    })),
+  const nodes = useMemo(
+    () =>
+      servers.flatMap((server) =>
+        (server.nodes ?? []).map((node) => ({
+          value: `${server.id}:${node.id}`,
+          label: `${server.name} / ${node.name}`,
+        })),
+      ),
+    [servers],
   );
+  const nodeNames = useMemo(() => new Map(nodes.map((node) => [node.value, node.label])), [nodes]);
 
   useEffect(() => {
     if (!setup) return;
@@ -154,12 +159,50 @@ export function UsageWorkspace() {
     return () => cancelAnimationFrame(timer);
   }, [focusSource, tab, adding]);
 
-  const latest = new Map<string, UsageRecord>();
-  for (const row of data.records) {
-    const key = `${row.sourceId}:${row.key}`;
-    if (!latest.has(key) || latest.get(key)!.checkedAt < row.checkedAt) latest.set(key, row);
-  }
-  const sources = data.sources.filter((source) => !source.type.startsWith("local-"));
+  const latest = useMemo(() => {
+    const records = new Map<string, UsageRecord>();
+    for (const row of data.records) {
+      const key = `${row.sourceId}:${row.key}`;
+      const current = records.get(key);
+      if (!current || current.checkedAt < row.checkedAt) records.set(key, row);
+    }
+    return records;
+  }, [data.records]);
+  const latestBySource = useMemo(() => {
+    const grouped = new Map<string, UsageRecord[]>();
+    for (const row of latest.values()) {
+      const rows = grouped.get(row.sourceId) ?? [];
+      rows.push(row);
+      grouped.set(row.sourceId, rows);
+    }
+    for (const rows of grouped.values())
+      rows.sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
+    return grouped;
+  }, [latest]);
+  const recordsBySource = useMemo(() => {
+    const grouped = new Map<string, UsageRecord[]>();
+    for (const row of data.records) {
+      const rows = grouped.get(row.sourceId) ?? [];
+      rows.push(row);
+      grouped.set(row.sourceId, rows);
+    }
+    return grouped;
+  }, [data.records]);
+  const sources = useMemo(
+    () => data.sources.filter((source) => !source.type.startsWith("local-")),
+    [data.sources],
+  );
+  const latestSubscriptions = useMemo(() => {
+    const records = new Map<string, UsageRecord>();
+    for (const source of sources) {
+      if (source.type !== "subscription") continue;
+      const rows = recordsBySource.get(source.id);
+      if (!rows) continue;
+      const latestRow = latestSubscriptionRecord(rows, source);
+      if (latestRow) records.set(source.id, latestRow);
+    }
+    return records;
+  }, [recordsBySource, sources]);
   function openAdd() {
     setForm(usageFormFromDraft(null));
     setEditing(null);
@@ -379,11 +422,9 @@ export function UsageWorkspace() {
         </div>
         <div className="usage-source-grid">
           {sources.map((source) => {
-            const rows = [...latest.values()]
-              .filter((row) => row.sourceId === source.id)
-              .sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
+            const rows = latestBySource.get(source.id) ?? [];
             const nodeName = source.nodeId
-              ? (nodes.find((node) => node.value === source.nodeId)?.label ?? t("节点已移除"))
+              ? (nodeNames.get(source.nodeId) ?? t("节点已移除"))
               : undefined;
             const sourceError = source.error || sourceErrors[source.id]?.message;
             if (source.type === "subscription")
@@ -391,7 +432,7 @@ export function UsageWorkspace() {
                 <SubscriptionSourceCard
                   key={source.id}
                   source={source}
-                  row={latestSubscriptionRecord(data.records, source)}
+                  row={latestSubscriptions.get(source.id)}
                   nodeName={nodeName}
                   error={sourceError}
                   busy={busy}
