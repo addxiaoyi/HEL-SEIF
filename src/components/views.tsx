@@ -22,12 +22,9 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
-  useRef,
   useState,
-  type FormEvent,
   type ReactNode,
 } from "react";
-import * as Popover from "@radix-ui/react-popover";
 import { useShallow } from "zustand/react/shallow";
 import {
   ChevronLeft,
@@ -39,10 +36,6 @@ import {
   Table2,
   Network,
   Plus,
-  Bookmark,
-  Check,
-  Pencil,
-  Trash2,
 } from "lucide-react";
 const AssetWorkspace = lazy(() =>
   import("./asset-workspace").then((module) => ({ default: module.AssetWorkspace })),
@@ -61,9 +54,7 @@ const VaultWorkspace = lazy(() =>
   import("./vault-workspace").then((module) => ({ default: module.VaultWorkspace })),
 );
 import {
-  ASSET_FILTER_NAME_MAX,
   useSettings,
-  type SavedAssetView,
   type SavedServiceSort,
 } from "@/lib/settings";
 import { AiCard, CertCard, DomainCard, MailCard, SecretCard, ServerCard } from "./asset-card";
@@ -81,13 +72,14 @@ import { GlobalNodesHub } from "./ui/global-nodes-hub";
 import { type ProbeKind } from "@/lib/probes";
 import { attentionOf, dotClass, KIND_LABEL } from "@/lib/status";
 import { useAppStore } from "@/lib/store";
-import { groupByTag, matchesTags, tagIndex, tagsOf } from "@/lib/tags";
-import type { AssetKind, AssetType, ServiceAsset, Status, Taggable, ViewId } from "@/lib/types";
+import { matchesTags, tagIndex, tagsOf } from "@/lib/tags";
+import type { AssetKind, ServiceAsset, Status, Taggable, ViewId } from "@/lib/types";
 import { cn, formatUsd } from "@/lib/utils";
 import { intlLocale, t } from "@/lib/i18n";
 import { createAsset, CREATE_LABELS } from "@/lib/create-asset";
 import { activeServiceType, serviceSearchText } from "@/lib/asset-view";
-import "./saved-asset-views.css";
+import { AssetList, Empty } from "./asset-list";
+import { SavedAssetViews } from "./saved-asset-views";
 
 export function MainView() {
   const view = useAppStore((s) => s.view);
@@ -334,7 +326,13 @@ function ListHeader() {
         </div>
 
         <div className="ml-auto flex items-center gap-1.5">
-          <SavedAssetViews key={view} view={view} filter={filter} query={query} />
+          <SavedAssetViews
+            key={view}
+            view={view}
+            filter={filter}
+            query={query}
+            filterTitle={(preset) => t(TITLE[preset.view][preset.filter])}
+          />
           <RefreshAllButton kind={PROBE_KIND[view]} />
           <Button
             variant="ghost"
@@ -377,221 +375,6 @@ function ListHeader() {
       <TagBar />
     </div>
   );
-}
-
-function SavedAssetViews({
-  view,
-  filter,
-  query,
-}: {
-  view: ViewId;
-  filter: "all" | "attention";
-  query: string;
-}) {
-  const tags = useAppStore((state) => state.tagFilter);
-  const saved = useSettings(
-    useShallow((state) => state.savedAssetViews.filter((preset) => preset.view === view)),
-  );
-  const save = useSettings((state) => state.saveAssetView);
-  const rename = useSettings((state) => state.renameSavedAssetView);
-  const remove = useSettings((state) => state.removeSavedAssetView);
-  const types = useAppStore((state) =>
-    view === "services" ? state.assetTypes : EMPTY_SERVICE_TYPES,
-  );
-  const selectedType = useSettings((state) =>
-    view === "services" ? state.serviceTypeFilter : "all",
-  );
-  const serviceTypeFilter = activeServiceType(types, selectedType) ?? "all";
-  const serviceSort = useSettings((state) => (view === "services" ? state.serviceSort : "default"));
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [renameId, setRenameId] = useState<string | null>(null);
-  const nameInput = useRef<HTMLInputElement>(null);
-  const normalizedName = name.trim();
-  const matching = saved.find(
-    (preset) => preset.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
-  );
-  const nameTaken = Boolean(renameId && matching && matching.id !== renameId);
-  const isCurrent = (preset: SavedAssetView) =>
-    preset.filter === filter &&
-    preset.query === query &&
-    preset.tags.length === tags.length &&
-    preset.tags.every((tag) => tags.includes(tag)) &&
-    (view !== "services" ||
-      ((activeServiceType(types, preset.serviceTypeId) ?? "all") === serviceTypeFilter &&
-        preset.serviceSort === serviceSort));
-
-  function resetName() {
-    setRenameId(null);
-    setName("");
-  }
-
-  function togglePopover(next: boolean) {
-    setOpen(next);
-    if (!next && renameId) resetName();
-  }
-
-  function startRename(preset: SavedAssetView) {
-    setRenameId(preset.id);
-    setName(preset.name);
-    nameInput.current?.focus();
-  }
-
-  function submitName(event: FormEvent) {
-    event.preventDefault();
-    if (!normalizedName || nameTaken) return;
-    if (renameId) {
-      if (rename(renameId, normalizedName)) resetName();
-      return;
-    }
-    save({
-      name: normalizedName,
-      view,
-      filter,
-      query,
-      tags,
-      serviceTypeId: serviceTypeFilter,
-      serviceSort,
-    });
-    resetName();
-  }
-
-  const apply = (preset: SavedAssetView) => {
-    useAppStore.setState({ filter: preset.filter, query: preset.query, tagFilter: preset.tags });
-    if (preset.view === "services") {
-      useSettings.setState({
-        serviceTypeFilter: activeServiceType(types, preset.serviceTypeId) ?? "all",
-        serviceSort: preset.serviceSort,
-      });
-    }
-    togglePopover(false);
-  };
-
-  return (
-    <Popover.Root open={open} onOpenChange={togglePopover}>
-      <Popover.Trigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("已保存的筛选")}
-          title={t("已保存的筛选")}
-        >
-          <Bookmark aria-hidden="true" />
-        </Button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          className="saved-asset-views-popover"
-          side="bottom"
-          align="end"
-          sideOffset={8}
-          collisionPadding={12}
-          aria-label={t("已保存的筛选")}
-        >
-          <div className="saved-asset-views-heading">
-            <div>
-              <strong>{t("已保存的筛选")}</strong>
-              <p>{t("{0} 个筛选", saved.length)}</p>
-            </div>
-            <Popover.Close asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={t("关闭")}>
-                <X />
-              </Button>
-            </Popover.Close>
-          </div>
-          {saved.length > 0 ? (
-            <ul className="saved-asset-views-list">
-              {saved.map((preset) => {
-                const current = isCurrent(preset);
-                return (
-                  <li key={preset.id} data-active={current}>
-                    <button
-                      type="button"
-                      className="saved-asset-view-apply"
-                      aria-current={current || undefined}
-                      onClick={() => apply(preset)}
-                    >
-                      <span>
-                        <strong>{preset.name}</strong>
-                        <small>
-                          {savedAssetViewSummary(
-                            preset,
-                            types.find((type) => type.id === preset.serviceTypeId)?.name,
-                          )}
-                        </small>
-                      </span>
-                      {current && <Check aria-hidden="true" />}
-                    </button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("重命名筛选 {0}", preset.name)}
-                      title={t("重命名筛选 {0}", preset.name)}
-                      onClick={() => startRename(preset)}
-                    >
-                      <Pencil aria-hidden="true" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("删除筛选 {0}", preset.name)}
-                      title={t("删除")}
-                      onClick={() => {
-                        remove(preset.id);
-                        if (renameId === preset.id) resetName();
-                      }}
-                    >
-                      <Trash2 aria-hidden="true" />
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="saved-asset-views-empty">{t("保存当前条件，之后一键恢复。")}</p>
-          )}
-          <form className="saved-asset-view-form" onSubmit={submitName}>
-            <Input
-              ref={nameInput}
-              aria-label={t("筛选名称")}
-              aria-invalid={nameTaken || undefined}
-              placeholder={t("命名当前筛选")}
-              maxLength={ASSET_FILTER_NAME_MAX}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-            <Button type="submit" variant="outline" disabled={!normalizedName || nameTaken}>
-              {renameId ? t("保存名称") : matching ? t("更新") : t("保存")}
-            </Button>
-            {renameId && (
-              <Button type="button" variant="ghost" onClick={resetName}>
-                {t("取消")}
-              </Button>
-            )}
-            {nameTaken && (
-              <p className="saved-asset-view-error" role="status">
-                {t("该分类已有同名筛选。")}
-              </p>
-            )}
-          </form>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
-  );
-}
-
-const EMPTY_SERVICE_TYPES: AssetType[] = [];
-
-function savedAssetViewSummary(preset: SavedAssetView, typeName?: string) {
-  const parts = [
-    t(TITLE[preset.view][preset.filter]),
-    preset.query ? `“${preset.query}”` : "",
-    ...preset.tags,
-    typeName,
-    preset.view === "services" && preset.serviceSort === "name" ? t("按名称排序") : "",
-    preset.view === "services" && preset.serviceSort === "expiry" ? t("到期日优先") : "",
-  ].filter(Boolean);
-  return parts.join(" · ");
 }
 
 /** Which live probe the refresh button in this view should run. */
@@ -662,127 +445,7 @@ function match(q: string, ...parts: Array<string | number | undefined>) {
   );
 }
 
-function Empty({ text, action }: { text: string; action?: ReactNode }) {
-  return (
-    <div className="rounded-xl bg-card px-6 py-16 text-center shadow-card">
-      <p className="text-meta text-muted">{text}</p>
-      {action && <div className="mt-5 flex justify-center">{action}</div>}
-    </div>
-  );
-}
-
 const GRID = "grid gap-3 @lg:grid-cols-2 @4xl:grid-cols-3";
-const ASSET_PAGE_SIZE = 24;
-
-/**
- * One list, two layouts.
- *
- * Flat is a plain grid. Grouped splits into one section per tag — an asset with
- * three tags shows up in all three, because tags are labels rather than
- * folders, and anything untagged collects in a trailing section.
- */
-function AssetList<T extends { id: string } & Partial<Taggable>>({
-  items,
-  empty,
-  emptyAction,
-  groupSource,
-  render,
-}: {
-  items: T[];
-  empty: string;
-  emptyAction?: ReactNode;
-  groupSource?: T[];
-  render: (item: T) => ReactNode;
-}) {
-  const scope = useAppStore(
-    useShallow((state) => [state.filter, state.query, state.tagFilter] as const),
-  );
-  const [batch, setBatch] = useState({ scope, size: ASSET_PAGE_SIZE });
-  const shown = batch.scope === scope ? batch.size : ASSET_PAGE_SIZE;
-  useEffect(() => {
-    if (batch.scope !== scope) setBatch({ scope, size: ASSET_PAGE_SIZE });
-  }, [batch.scope, scope]);
-  const grouped = useAppStore((s) => s.groupByTag);
-  const groupInfo = useMemo(() => {
-    if (!grouped) return null;
-    // Keep group order and totals stable as more cards appear.
-    return new Map(
-      groupByTag(groupSource ?? items).map((group, index) => [
-        group.tag,
-        { index, count: group.items.length },
-      ]),
-    );
-  }, [grouped, groupSource, items]);
-  const visible = items.length <= shown ? items : items.slice(0, shown);
-  const more = visible.length < items.length;
-  const moreCards = () =>
-    setBatch({ scope, size: Math.min(shown + ASSET_PAGE_SIZE, items.length) });
-
-  if (items.length === 0) {
-    return (
-      <div className="mx-4 mt-4">
-        <Empty text={empty} action={emptyAction} />
-      </div>
-    );
-  }
-
-  if (!grouped) {
-    return (
-      <>
-        <div className={cn("stagger-in mx-4 mt-4", !more && "pb-24", GRID)}>
-          {visible.map(render)}
-        </div>
-        <AssetListMore count={items.length} shown={visible.length} onShowMore={moreCards} />
-      </>
-    );
-  }
-
-  const groups = groupByTag(visible);
-  if (groupInfo) {
-    groups.sort((a, b) => (groupInfo.get(a.tag)?.index ?? 0) - (groupInfo.get(b.tag)?.index ?? 0));
-  }
-  return (
-    <div className="mx-4 mt-4 space-y-6 pb-24">
-      {groups.map((group) => (
-        <section key={group.tag} className={cn("stagger-in", GRID)}>
-          <GroupHeading
-            label={group.label}
-            count={groupInfo?.get(group.tag)?.count ?? group.items.length}
-          />
-          {group.items.map(render)}
-        </section>
-      ))}
-      <AssetListMore count={items.length} shown={visible.length} onShowMore={moreCards} />
-    </div>
-  );
-}
-
-function AssetListMore({
-  count,
-  shown,
-  onShowMore,
-}: {
-  count: number;
-  shown: number;
-  onShowMore: () => void;
-}) {
-  if (shown >= count) return null;
-  return (
-    <div className="mx-4 flex flex-col items-center gap-2 pb-24 pt-2">
-      <span className="text-meta text-muted" aria-live="polite">
-        {t(
-          "已显示 {0} / {1} 项",
-          shown.toLocaleString(intlLocale()),
-          count.toLocaleString(intlLocale()),
-        )}
-      </span>
-      <Button variant="outline" onClick={onShowMore}>
-        {t("再显示 {0} 项", Math.min(ASSET_PAGE_SIZE, count - shown).toLocaleString(intlLocale()))}
-      </Button>
-    </div>
-  );
-}
-
 /** Shared narrowing: attention tab, tag selection, then the text filter. */
 function useListFilter<T extends { status: Status } & Partial<Taggable>>(
   list: T[],
