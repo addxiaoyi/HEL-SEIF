@@ -42,7 +42,7 @@ Helself 面向需要同时管理主机、域名、证书、邮箱、AI 订阅、
 
 **从旧版升级。** 支持应用内更新的安装版可在「设置 → 关于 → 软件更新」检查更新。已有密钥库可用原主密码解锁。[Windows 1.17.3 迁移指南](docs/WINDOWS-HISTORICAL-UPGRADE.md) · [个人资料与旧版数据](docs/MAIN-IDENTITY.md)
 
-**其他平台与扩展。** macOS 的 Intel x64 和 Apple Silicon ARM64 构建提供限期保留的未签名 Actions 归档。Linux 打包记录见 v1.17.16。Chrome / Edge 扩展与桌面版配对使用。[macOS 构建说明](docs/MAC-BUILD.md) · [Linux 打包记录](docs/releases/v1.17.16.md) · [浏览器扩展](docs/BROWSER-EXTENSION.md)
+**其他平台与扩展。** macOS Intel x64 已生成未签名 Actions 归档，Apple Silicon ARM64 仍受 GitHub runner 容量影响，当前没有可验证归档。Linux 打包记录见 v1.17.16。Chrome / Edge 扩展与桌面版配对使用。[macOS 构建说明](docs/MAC-BUILD.md) · [Linux 打包记录](docs/releases/v1.17.16.md) · [浏览器扩展](docs/BROWSER-EXTENSION.md)
 
 ## 能用 Helself 做什么
 
