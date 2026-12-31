@@ -2,7 +2,7 @@
 
 ## 公开测试版下载
 
-目前暂无 macOS 公开测试包。后续公开测试版使用 `mac-test-` 开头的独立标签，可在 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 查看。v1.17.17 的未签名构建仅通过 GitHub Actions 提供限期归档，参见[打包记录](releases/v1.17.17.md#macos-打包记录)。
+目前暂无 macOS 公开测试包。后续公开测试版使用 `mac-test-` 开头的独立标签，可在 [GitHub Releases](https://github.com/addxiaoyi/HEL-SEIF/releases) 查看。v1.17.18 的 macOS x64 未签名构建通过 GitHub Actions 提供限期归档，参见[发布与验收记录](releases/v1.17.18.md)。Apple Silicon ARM64 当前因 GitHub runner 容量限制没有可验证归档。v1.17.17 的历史记录仍保留在[旧版打包记录](releases/v1.17.17.md#macos-打包记录)。
 
 取得公开测试包后，按 Mac 芯片选择 ZIP：
 
@@ -15,7 +15,7 @@
 
 这些程序未使用 Apple Developer 证书签名，也未完成 Apple 公证。若系统阻止打开，可参考 [Apple 关于打开来自未知开发者应用的说明](https://support.apple.com/zh-cn/102445)，确认来源后再决定是否打开。
 
-[社区用户曾在 MacBook Air M5 上试用 1.6.0 的 ARM64 包并提供截图](https://github.com/addxiaoyi/HEL-SEIF/issues/2#issuecomment-6072196096)。v1.17.17 的记录覆盖打包和架构检查，macOS 实机运行仍待确认。
+[社区用户曾在 MacBook Air M5 上试用 1.6.0 的 ARM64 包并提供截图](https://github.com/addxiaoyi/HEL-SEIF/issues/2#issuecomment-6072196096)。v1.17.18 的 x64 记录覆盖打包和架构检查，macOS 实机运行仍待确认。ARM64 runner 尚未完成分配。
 
 如遇问题，欢迎在 [Issue #2](https://github.com/addxiaoyi/HEL-SEIF/issues/2) 补充 macOS 版本、芯片类型、应用版本、复现步骤和错误表现；分享截图或日志前，请隐藏账号、密码、令牌等个人信息。
 
