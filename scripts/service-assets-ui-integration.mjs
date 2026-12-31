@@ -55,7 +55,7 @@ try {
     });
     useAppStore.getState().setView("services");
   });
-  await page.getByRole("button", { name: "添加服务", exact: true }).click();
+  await page.locator(".page-actions").getByRole("button", { name: "添加服务", exact: true }).click();
   let editor = page.getByRole("dialog", { name: "服务资产", exact: true });
   await editor.getByLabel("服务名称", { exact: true }).fill("合成边缘服务");
   await chooseOption(
